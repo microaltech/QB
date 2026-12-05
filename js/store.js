@@ -64,9 +64,11 @@ function loadDB() {
   DB = buildDemoData();
   saveDB();
 }
+function lsGet(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } }
+function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* abaikan */ } }
 function saveDB() {
   _ledger = null;
-  localStorage.setItem(STORE_KEY, JSON.stringify(DB));
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(DB)); } catch (e) { console.warn('Penyimpanan tidak tersedia', e); }
 }
 function resetDB(demo = true) {
   DB = demo ? buildDemoData() : freshCompany();
