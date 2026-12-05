@@ -253,8 +253,8 @@ body.modal-open { overflow: hidden; }
 .rpt tr.k-sub td { font-weight: 600; border-top: 1px solid var(--border); }
 .rpt tr.k-total td { font-weight: 700; border-top: 1px solid var(--text); background: #fafbfc; }
 .rpt tr.k-grand td { font-weight: 700; border-top: 1px solid var(--text); border-bottom: 3px double var(--text); }
-.rpt.grid td { border-bottom: 1px solid var(--border-soft); }
-.rpt.grid tfoot td { font-weight: 700; border-top: 2px solid var(--text); border-bottom: 3px double var(--text); }
+.rpt.rgrid td { border-bottom: 1px solid var(--border-soft); }
+.rpt.rgrid tfoot td { font-weight: 700; border-top: 2px solid var(--text); border-bottom: 3px double var(--text); }
 .rpt tr.grp-start td { border-top: 1px solid var(--border); }
 .rpt-scroll { overflow-x: auto; }
 .rpt-foot { margin-top: 20px; text-align: center; }
@@ -354,3 +354,51 @@ body.role-viewer #btn-new, body.role-viewer [data-new], body.role-viewer .dropdo
 body.role-viewer .modal-foot .foot-right, body.role-viewer [data-act="delete"], body.role-viewer [data-receive], body.role-viewer [data-paybill],
 body.role-viewer [data-acct-new], body.role-viewer [data-acct-edit], body.role-viewer [data-acct-del], body.role-viewer button[data-contact],
 body.role-viewer button[data-item], body.role-viewer .modal-foot [data-ok]:not(.confirm-ok), body.role-viewer .line-actions { display: none !important; }
+
+/* ---------- Perbankan: mutasi & rekonsiliasi ---------- */
+.filters .grow { flex: 1; }
+.nowrap { white-space: nowrap; }
+.tabs .count { display: inline-block; min-width: 20px; padding: 0 6px; margin-left: 4px; border-radius: 10px; background: #eef0f3; font-size: 12px; text-align: center; }
+.tabs a.active .count { background: var(--brand); color: #fff; }
+.bank-card .bc-meta { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; align-items: flex-start; }
+.bank-info { margin: -4px 0 10px; }
+.table.review td { vertical-align: top; }
+.table.review .input { height: 32px; font-size: 13px; }
+.bl-desc { font-weight: 500; margin-bottom: 4px; max-width: 360px; }
+.big-empty { padding: 48px 30px; } .big-empty h3 { margin-bottom: 8px; color: var(--text); } .big-empty p { max-width: 520px; margin: 0 auto 18px; }
+.rc { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; font-size: 11px; font-weight: 700; }
+.rc-r { background: var(--brand); color: #fff; } .rc-c { background: #e3f4ea; color: #146c3d; }
+.alert { padding: 12px 14px; border-radius: 8px; margin: 12px 0; font-size: 13px; }
+.alert.warn { background: #fff4d6; color: #6b4600; border: 1px solid #f3d27a; }
+.alert.info { background: #eef6ff; color: #1b4d8c; border: 1px solid #c6dcf7; }
+.alert ul { margin: 6px 0 0; padding-left: 18px; }
+.txn-banner { margin-top: 0; }
+/* Impor */
+.dropzone { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px; margin: 16px 0; border: 2px dashed #b9bfca; border-radius: 12px; cursor: pointer; background: #fafbfc; text-align: center; }
+.dropzone:hover, .dropzone.over { border-color: var(--brand); background: var(--brand-soft); }
+.dropzone .ic { color: var(--brand); }
+.imp-file { margin-bottom: 12px; }
+.imp-grid { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 16px; align-items: start; }
+.imp-map h3 { margin-bottom: 12px; }
+.imp-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.imp-stats .stat b { font-size: 18px; }
+.imp-preview { max-height: 440px; overflow: auto; }
+.imp-preview td { padding: 6px 10px; font-size: 13px; }
+tr.dim td { opacity: .5; }
+.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.span5 { grid-column: 1 / -1; }
+.rule-form { align-items: end; }
+/* Rekonsiliasi */
+.recon-start { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.recon-tip ol { padding-left: 18px; margin: 0; display: flex; flex-direction: column; gap: 8px; color: var(--text-2); }
+.recon-bar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; position: sticky; top: 66px; z-index: 5; margin-bottom: 8px; }
+.rb-item { display: flex; flex-direction: column; gap: 2px; }
+.rb-item span { font-size: 12px; color: var(--muted); } .rb-item b { font-size: 22px; } .rb-item small { font-size: 12px; }
+.rb-op { font-size: 22px; color: var(--muted); }
+.rb-diff { margin-left: auto; padding: 8px 16px; border-radius: 10px; text-align: right; }
+.rb-diff.ok { background: #e3f4ea; } .rb-diff.ok b, .rb-diff.ok small { color: #146c3d; }
+.rb-diff.bad { background: #fde8e8; } .rb-diff.bad b { color: #b42318; }
+.recon-table tr.cleared td { background: #f3faf6; }
+.recon-table input[type=checkbox], .table.review input[type=checkbox] { width: 18px; height: 18px; cursor: pointer; }
+@media (max-width: 1100px) { .imp-grid, .recon-start { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) { .rb-diff { margin-left: 0; text-align: left; } .recon-bar { position: static; } .imp-stats { grid-template-columns: minmax(0, 1fr); } .g3 { grid-template-columns: minmax(0, 1fr); } }

@@ -122,6 +122,27 @@ async function delRecord(coll, id) {
   }
   removeLocal(coll, id); saveDB();
 }
+/* Beberapa perubahan sekaligus, atomik di server.
+   ops: [{ coll, data }] untuk simpan, [{ coll, id, delete: true }] untuk hapus.
+   Mengembalikan catatan final (urutan sama dengan ops). */
+async function commitBatch(ops, summary) {
+  if (!ops.length) return [];
+  if (isRemote()) {
+    const payload = ops.map(o => o.delete ? { coll: o.coll, id: o.id, delete: true, baseRev: API.revs.get(recKey(o.coll, o.id)) || 0 }
+      : { coll: o.coll, data: o.data, baseRev: API.revs.get(recKey(o.coll, o.data.id)) || 0 });
+    let r;
+    try { r = await apiFetch('POST', '/records/bulk', { ops: payload, summary }); }
+    catch (e) { if (e.data?.coll) await onWriteError(e, e.data.coll, e.data.id); else if (e.status === 401) showAuth('Sesi Anda berakhir. Silakan masuk lagi.'); throw e; }
+    return r.results.map(res => {
+      if (res.deleted || res.ok) { removeLocal(res.coll, res.id); API.revs.delete(recKey(res.coll, res.id)); return null; }
+      upsertLocal(res.coll, res.record); API.revs.set(recKey(res.coll, res.record.id), res.rev);
+      return res.record;
+    });
+  }
+  const out = ops.map(o => { if (o.delete) { removeLocal(o.coll, o.id); return null; } upsertLocal(o.coll, o.data); return o.data; });
+  saveDB();
+  return out;
+}
 async function saveCompanySettings() {
   if (isRemote()) {
     const r = await apiFetch('PUT', '/company', { settings: DB.company });
@@ -133,7 +154,7 @@ async function saveCompanySettings() {
 /* Ganti seluruh data (impor / data contoh / mulai baru) */
 async function replaceAll(newDB, reason) {
   if (isRemote()) {
-    const collections = Object.fromEntries(Object.values(COLLECTION).concat(['accounts', 'customers', 'vendors', 'items']).map(k => [k, newDB[k] || []]));
+    const collections = Object.fromEntries(ALL_COLLECTIONS.map(k => [k, newDB[k] || []]));
     await apiFetch('POST', '/company/import', { company: newDB.company, collections, reason });
     await loadRemote();
     return;

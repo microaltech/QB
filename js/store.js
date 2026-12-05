@@ -40,6 +40,7 @@ const COLLECTION = {
   invoice: 'invoices', salesReceipt: 'salesReceipts', payment: 'payments', bill: 'bills',
   billPayment: 'billPayments', expense: 'expenses', deposit: 'deposits', transfer: 'transfers', journal: 'journals'
 };
+const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules'];
 const PAY_METHODS = ['Transfer Bank', 'Tunai', 'Kartu Kredit', 'Kartu Debit', 'Cek / Giro', 'QRIS', 'E-Wallet'];
 
 let DB = null;
@@ -52,6 +53,7 @@ function emptyDB() {
     accounts: [], customers: [], vendors: [], items: [],
     invoices: [], salesReceipts: [], payments: [], bills: [], billPayments: [],
     expenses: [], deposits: [], transfers: [], journals: [],
+    reconciliations: [], bankLines: [], bankRules: [],
     seq: {},
   };
 }

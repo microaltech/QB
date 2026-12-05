@@ -136,3 +136,26 @@ test('file statis & proteksi path', async () => {
   assert.equal((await fetch(base + '/js/../server/db.js')).status, 404);
   assert.equal((await fetch(base + '/package.json')).status, 404);
 });
+
+test('operasi bulk bersifat atomik', async () => {
+  const c = client();
+  await c('POST', '/auth/register', { companyName: 'PT Bulk', name: 'Bu', email: 'bulk@uji.test', password: 'rahasia123' });
+  let r = await c('POST', '/records/bulk', { ops: [
+    { coll: 'bankLines', data: { id: 'l1', acct: 'a', amount: -10, status: 'review' }, baseRev: 0 },
+    { coll: 'expenses', data: { id: 'e1', number: 'EXP-1001', lines: [] }, baseRev: 0 },
+  ], summary: 'Uji bulk' });
+  assert.equal(r.status, 200); assert.equal(r.body.results.length, 2);
+  const revL1 = r.body.results[0].rev;
+  // operasi kedua gagal (konflik) → operasi pertama ikut dibatalkan
+  r = await c('POST', '/records/bulk', { ops: [
+    { coll: 'bankLines', data: { id: 'l2', acct: 'a', amount: 5, status: 'review' }, baseRev: 0 },
+    { coll: 'bankLines', data: { id: 'l1', acct: 'a', amount: -10, status: 'added' }, baseRev: revL1 - 1 },
+  ] });
+  assert.equal(r.status, 409);
+  const d = (await c('GET', '/data')).body;
+  assert.deepEqual(d.collections.bankLines.map(l => l.id), ['l1']);
+  assert.equal(d.collections.bankLines[0].status, 'review');
+  r = await c('POST', '/records/bulk', { ops: [{ coll: 'expenses', id: 'e1', delete: true, baseRev: d.revs['expenses:e1'] }] });
+  assert.equal(r.status, 200);
+  assert.ok((await c('GET', '/audit')).body.entries.some(e => e.action === 'bulk' && e.summary === 'Uji bulk'));
+});

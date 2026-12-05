@@ -49,7 +49,11 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Pelanggan / Pemasok** | Daftar, saldo terbuka & jatuh tempo, halaman detail dengan riwayat transaksi |
 | **Produk & Layanan** | Persediaan (stok dilacak, HPP otomatis), non-persediaan, jasa; nilai stok & peringatan stok menipis |
 | **Pengeluaran** | Pengeluaran langsung, Tagihan pemasok, Pembayaran tagihan, pembelian barang menambah stok |
-| **Perbankan** | Kartu saldo tiap akun bank/kartu kredit, register dengan saldo berjalan, setoran, transfer |
+| **Perbankan** | Kartu saldo tiap akun bank/kartu kredit, register dengan saldo berjalan & status rekonsiliasi (R/C), setoran, transfer |
+| **Impor mutasi CSV** | Ekspor CSV dari bank mana pun (KlikBCA, Livin', BRImo, BNI, dll.): pemisah, baris header, kolom, format tanggal & angka ditebak otomatis dan bisa diubah; mendukung kolom Debet/Kredit terpisah, satu kolom bertanda, atau penanda DB/CR; mutasi duplikat otomatis dilewati |
+| **Untuk ditinjau** | Tiap mutasi diberi saran: cocok dengan transaksi yang sudah ada (jumlah sama, ±10 hari), pelunasan faktur/tagihan terbuka, aturan bank, atau kategori dari riwayat. Terima satu per satu atau massal, abaikan, atau batalkan kembali |
+| **Aturan bank** | "Jika keterangan mengandung … → kategori/penerima", per arah (masuk/keluar) dan per akun |
+| **Rekonsiliasi** | Isi saldo & tanggal rekening koran, centang transaksi (yang sudah cocok dengan mutasi otomatis tercentang), selisih dihitung langsung; simpan untuk nanti, selesai dengan/ tanpa jurnal penyesuaian, laporan rekonsiliasi siap cetak, riwayat & batalkan rekonsiliasi terakhir, peringatan bila transaksi yang sudah direkonsiliasi diubah/dihapus |
 | **Akuntansi** | Bagan akun (16 tipe akun), register per akun, Jurnal umum (wajib seimbang), ringkasan PPN per masa |
 | **Laporan** | Laba Rugi (total & per bulan), Neraca, Arus Kas, Umur Piutang/Utang, Faktur terbuka, Tagihan belum dibayar, Saldo pelanggan, Penjualan per pelanggan/produk, Nilai persediaan, Beban per pemasok/kategori, Neraca Saldo, Buku Besar, Jurnal, Daftar Transaksi — semua bisa dicetak/PDF dan diekspor CSV |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, ekspor/impor cadangan JSON, pengguna & peran, riwayat aktivitas, profil & ganti password |
@@ -69,6 +73,7 @@ js/util.js            format uang/tanggal, periode, CSV
 js/store.js           model data, perhitungan dokumen, buku besar (posting double-entry)
 js/seed.js            bagan akun standar & generator data contoh
 js/api.js             klien API, sinkronisasi, layar login, mode lokal/server
+js/bank.js            parser CSV mutasi, pencocokan, aturan, status rekonsiliasi
 js/ui.js              modal, toast, tabel, router hash
 js/forms.js           formulir transaksi & master data, cetak faktur
 js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, laporan, pengaturan)
@@ -87,6 +92,7 @@ Semua endpoint di bawah `/api`, JSON, memakai cookie sesi.
 | GET | `/me` · POST `/me/password` | semua |
 | GET | `/data` (muat penuh), `/sync?since=rev` (perubahan) | semua |
 | PUT / DELETE | `/records/:koleksi/:id` (dengan `baseRev` untuk deteksi konflik) | admin, standar |
+| POST | `/records/bulk` (banyak simpan/hapus dalam satu transaksi atomik) | admin, standar |
 | PUT | `/company` · POST `/company/import` | admin |
 | GET / POST / PATCH | `/users`, `/users/:id` · GET `/audit` | admin |
 

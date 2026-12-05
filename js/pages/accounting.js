@@ -24,6 +24,8 @@ function registerTable(acctId, params, { bankStyle = false } = {}) {
   const { opening, rows } = registerRows(acctId, from, to);
   const list = rows.filter(r => !q || [r.name, r.num, r.memo].some(x => String(x || '').toLowerCase().includes(q)));
   const a = getAcct(acctId);
+  const recMap = bankStyle ? reconciledMap(acctId) : null, fed = bankStyle ? matchedKeys(acctId) : null;
+  const recCol = bankStyle ? [{ h: '<span title="R = direkonsiliasi, C = cocok dengan mutasi bank">✓</span>', cls: 'center', f: r => { const k = r.type + ':' + r.id; return recMap.has(k) ? '<span class="rc rc-r" title="Direkonsiliasi">R</span>' : fed.has(k) ? '<span class="rc rc-c" title="Cocok dengan mutasi bank">C</span>' : ''; } }] : [];
   const debitLbl = bankStyle ? (a.type === 'cc' ? 'Pembayaran' : 'Setoran') : 'Debit';
   const creditLbl = bankStyle ? (a.type === 'cc' ? 'Tagihan' : 'Penarikan') : 'Kredit';
   return `<div class="filters" data-filters>${periodSelect('p', p, ['all', 'this_month', 'last_month', 'last30', 'this_quarter', 'this_year', 'last_year', 'last12', 'custom'])}
@@ -36,28 +38,9 @@ function registerTable(acctId, params, { bankStyle = false } = {}) {
       { h: 'Memo', cls: 'muted ellipsis', f: r => esc(r.memo) },
       { h: debitLbl, cls: 'num', f: r => r.dr ? money(r.dr) : '' },
       { h: creditLbl, cls: 'num', f: r => r.cr ? money(r.cr) : '' },
+      ...recCol,
       { h: 'Saldo', cls: 'num', f: r => `<span class="${r.bal < 0 ? 'neg' : ''}">${money(r.bal)}</span>` },
-    ], list, { empty: 'Tidak ada transaksi pada periode ini.', foot: from && from > '1900-01-01' ? `<tr><td colspan="6" class="muted">Saldo awal per ${fmtDate(from)}</td><td class="num">${money(opening)}</td></tr>` : '' });
-}
-
-function pageBanking(params) {
-  const accts = DB.accounts.filter(a => isPayAcct(a) && a.active !== false);
-  const sel = params.acct && getAcct(params.acct) ? params.acct : accts[0]?.id;
-  if (!sel) return pageHead('Perbankan') + `<div class="empty">Belum ada akun bank. <a href="#" data-acct-new>Tambah akun</a></div>`;
-  const a = getAcct(sel);
-  const bal = acctBalance(sel);
-  const T = todayISO();
-  const inflow = sum(ledger().filter(p => p.acct === sel && p.date >= addDays(T, -29) && p.date <= T), p => p.dr);
-  const outflow = sum(ledger().filter(p => p.acct === sel && p.date >= addDays(T, -29) && p.date <= T), p => p.cr);
-  return pageHead('Perbankan', newMenuButton([['expense', 'Pengeluaran'], ['deposit', 'Setoran'], ['transfer', 'Transfer'], ['journal', 'Jurnal umum']], 'Transaksi baru') + ` <button class="btn" data-acct-new="bank">${icon('plus', 16)} Akun bank</button>`) +
-    `<div class="bank-cards">${accts.map(x => { const b = acctBalance(x.id); return `<a class="card bank-card ${x.id === sel ? 'active' : ''}" href="#/banking?acct=${x.id}">
-        <span class="muted small">${ATYPE[x.type].label}</span><b>${esc(x.name)}</b><span class="bc-bal ${b < 0 ? 'neg' : ''}">${money(b)}</span><span class="muted small">Saldo di buku</span></a>`; }).join('')}</div>
-    <div class="stat-row">
-      <div class="card stat"><span class="muted">Saldo ${esc(a.name)}</span><b class="${bal < 0 ? 'neg' : ''}">${money(bal)}</b></div>
-      <div class="card stat"><span class="muted">${a.type === 'cc' ? 'Pembayaran' : 'Uang masuk'} · 30 hari</span><b class="pos">${money(inflow)}</b></div>
-      <div class="card stat"><span class="muted">${a.type === 'cc' ? 'Pemakaian' : 'Uang keluar'} · 30 hari</span><b>${money(outflow)}</b></div>
-    </div>
-    <h3 class="section-title">Register ${esc(a.name)}</h3>` + registerTable(sel, params, { bankStyle: true });
+    ], list, { empty: 'Tidak ada transaksi pada periode ini.', foot: from && from > '1900-01-01' ? `<tr><td colspan="${6 + recCol.length}" class="muted">Saldo awal per ${fmtDate(from)}</td><td class="num">${money(opening)}</td></tr>` : '' });
 }
 
 function pageAccounts(params) {
