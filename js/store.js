@@ -29,19 +29,37 @@ const TXN_TYPES = {
   invoice: { label: 'Faktur', prefix: 'INV-' },
   salesReceipt: { label: 'Kuitansi Penjualan', prefix: 'SR-' },
   payment: { label: 'Penerimaan Pembayaran', prefix: 'PAY-' },
+  creditMemo: { label: 'Nota Kredit', prefix: 'CM-' },
+  estimate: { label: 'Penawaran', prefix: 'EST-' },
   bill: { label: 'Tagihan', prefix: 'BILL-' },
   billPayment: { label: 'Pembayaran Tagihan', prefix: 'BP-' },
+  vendorCredit: { label: 'Kredit Pemasok', prefix: 'VC-' },
+  purchaseOrder: { label: 'Pesanan Pembelian', prefix: 'PO-' },
   expense: { label: 'Pengeluaran', prefix: 'EXP-' },
   deposit: { label: 'Setoran', prefix: 'DEP-' },
   transfer: { label: 'Transfer', prefix: 'TRF-' },
   journal: { label: 'Jurnal Umum', prefix: 'JU-' },
 };
 const COLLECTION = {
-  invoice: 'invoices', salesReceipt: 'salesReceipts', payment: 'payments', bill: 'bills',
-  billPayment: 'billPayments', expense: 'expenses', deposit: 'deposits', transfer: 'transfers', journal: 'journals'
+  invoice: 'invoices', salesReceipt: 'salesReceipts', payment: 'payments', creditMemo: 'creditMemos', estimate: 'estimates',
+  bill: 'bills', billPayment: 'billPayments', vendorCredit: 'vendorCredits', purchaseOrder: 'purchaseOrders',
+  expense: 'expenses', deposit: 'deposits', transfer: 'transfers', journal: 'journals'
 };
-const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules'];
+/* Dokumen yang tidak memengaruhi buku besar */
+const NON_POSTING = new Set(['estimate', 'purchaseOrder']);
+const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes'];
 const PAY_METHODS = ['Transfer Bank', 'Tunai', 'Kartu Kredit', 'Kartu Debit', 'Cek / Giro', 'QRIS', 'E-Wallet'];
+/* Pajak penghasilan yang dipotong (withholding) */
+const PPH_TYPES = {
+  pph23: { label: 'PPh 23', rate: 2, desc: 'Jasa, sewa (selain tanah/bangunan), royalti' },
+  pph42: { label: 'PPh 4(2)', rate: 10, desc: 'Sewa tanah/bangunan, jasa konstruksi (tarif final)' },
+  pph21: { label: 'PPh 21', rate: 5, desc: 'Honorarium orang pribadi' },
+};
+const HOME_CUR = 'IDR';
+const CURRENCY_NAMES = { IDR: 'Rupiah', USD: 'Dolar AS', SGD: 'Dolar Singapura', EUR: 'Euro', JPY: 'Yen Jepang', CNY: 'Yuan Tiongkok', AUD: 'Dolar Australia', MYR: 'Ringgit Malaysia', GBP: 'Pound Sterling' };
+const fx = d => (d && d.currency && d.currency !== HOME_CUR ? (num(d.fxRate) || 1) : 1);
+const curOf = d => (d && d.currency) || HOME_CUR;
+const roundCur = (v, cur) => (!cur || cur === HOME_CUR || cur === 'JPY') ? Math.round(v) : round2(v);
 
 let DB = null;
 let _ledger = null;
@@ -49,11 +67,13 @@ let _ledger = null;
 function emptyDB() {
   return {
     version: 1,
-    company: { name: 'Perusahaan Saya', legalName: '', email: '', phone: '', address: '', npwp: '', taxRate: 11, taxName: 'PPN', fiscalStartMonth: 1, defaultTerms: 30, invoiceNote: 'Terima kasih atas kepercayaan Anda.', logoText: '' },
+    company: { name: 'Perusahaan Saya', legalName: '', email: '', phone: '', address: '', npwp: '', taxRate: 11, taxName: 'PPN', fiscalStartMonth: 1, defaultTerms: 30, invoiceNote: 'Terima kasih atas kepercayaan Anda.', logoText: '', estimateDays: 14, payInstructions: '', currencies: [], closeDate: '', nsfpPrefix: '', nsfpStart: 0, nsfpEnd: 0 },
     accounts: [], customers: [], vendors: [], items: [],
     invoices: [], salesReceipts: [], payments: [], bills: [], billPayments: [],
     expenses: [], deposits: [], transfers: [], journals: [],
+    creditMemos: [], estimates: [], vendorCredits: [], purchaseOrders: [],
     reconciliations: [], bankLines: [], bankRules: [],
+    recurring: [], budgets: [], assets: [], classes: [],
     seq: {},
   };
 }
@@ -61,10 +81,38 @@ function emptyDB() {
 function loadDB() {
   try {
     const raw = localStorage.getItem(STORE_KEY);
-    if (raw) { DB = Object.assign(emptyDB(), JSON.parse(raw)); _ledger = null; return; }
+    if (raw) { DB = normalizeDB(JSON.parse(raw)); _ledger = null; if (ensureSysAccounts(DB).length) saveDB(); return; }
   } catch (e) { console.error('Gagal membaca data', e); }
   DB = buildDemoData();
   saveDB();
+}
+function normalizeDB(d) {
+  const e = emptyDB();
+  const out = Object.assign(e, d);
+  out.company = Object.assign(emptyDB().company, d.company || {});
+  for (const k of ALL_COLLECTIONS) if (!Array.isArray(out[k])) out[k] = [];
+  return out;
+}
+/* Akun sistem yang ditambahkan pada versi baru; dibuat otomatis bila belum ada */
+const SYS_ACCOUNTS = [
+  ['a1310', '1-1310', 'PPN Masukan', 'oca', 'vat_in'],
+  ['a1320', '1-1320', 'PPh 23 Dibayar di Muka', 'oca', 'pph_prepaid'],
+  ['a2210', '2-2210', 'Utang PPh 21', 'ocl', 'pph21'],
+  ['a2220', '2-2220', 'Utang PPh 23', 'ocl', 'pph23'],
+  ['a2230', '2-2230', 'Utang PPh 4(2)', 'ocl', 'pph42'],
+  ['a7100', '7-7100', 'Laba (Rugi) Selisih Kurs', 'oi', 'fx'],
+  ['a7200', '7-7200', 'Laba (Rugi) Pelepasan Aset', 'oi', 'disposal'],
+];
+function ensureSysAccounts(db) {
+  if (!db.accounts.length) return [];
+  const added = [];
+  for (const [id, code, name, type, sys] of SYS_ACCOUNTS) {
+    if (db.accounts.some(a => a.sys === sys)) continue;
+    const a = { id: db.accounts.some(x => x.id === id) ? id + '-' + uid().slice(-4) : id, code, name, type, sys, desc: '', active: true };
+    db.accounts.push(a); added.push(a);
+  }
+  if (added.length) db.accounts.sort((x, y) => String(x.code).localeCompare(String(y.code)));
+  return added;
 }
 function lsGet(k, def) { try { const v = localStorage.getItem(k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } }
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* abaikan */ } }
@@ -102,53 +150,96 @@ function bumpNumber(type, numStr) {
   if (m) DB.seq[type] = Math.max(DB.seq[type] || 1000, +m[1]);
 }
 
-/* ---------- Perhitungan dokumen ---------- */
+/* ---------- Perhitungan dokumen (dalam mata uang dokumen) ---------- */
 function salesTotals(doc) {
+  const cur = curOf(doc);
   let subtotal = 0, taxable = 0;
   for (const l of doc.lines || []) {
     const amt = round2(num(l.qty) * num(l.rate));
     subtotal += amt; if (l.taxable) taxable += amt;
   }
   const discPct = num(doc.discountPct);
-  const discount = Math.round(subtotal * discPct / 100);
-  const tax = Math.round(taxable * (1 - discPct / 100) * num(doc.taxRate) / 100);
+  const discount = roundCur(subtotal * discPct / 100, cur);
+  const tax = roundCur(taxable * (1 - discPct / 100) * num(doc.taxRate) / 100, cur);
   subtotal = round2(subtotal);
-  return { subtotal, discount, tax, total: round2(subtotal - discount + tax) };
+  return { subtotal, discount, tax, total: round2(subtotal - discount + tax), dpp: round2(subtotal - discount) };
 }
 const lineAmount = l => round2(num(l.qty ?? 1) * num(l.rate ?? l.amount));
-const purchaseTotal = doc => sum(doc.lines || [], lineAmount);
+/* Pembelian: subtotal + PPN Masukan − PPh yang dipotong = jumlah yang dibayar/terutang */
+function purchaseTotals(doc) {
+  const cur = curOf(doc);
+  let subtotal = 0, taxable = 0;
+  for (const l of doc.lines || []) { const a = lineAmount(l); subtotal += a; if (l.taxable) taxable += a; }
+  subtotal = round2(subtotal);
+  const tax = num(doc.taxRate) ? roundCur(taxable * num(doc.taxRate) / 100, cur) : 0;
+  const pph = doc.pphType && num(doc.pphRate) ? roundCur(subtotal * num(doc.pphRate) / 100, cur) : 0;
+  const total = round2(subtotal + tax);
+  return { subtotal, tax, pph, total, payable: round2(total - pph) };
+}
+const purchaseTotal = doc => purchaseTotals(doc).payable;
 
+/* Pelunasan suatu faktur/tagihan: pembayaran (+PPh dipotong pelanggan) dan kredit yang diterapkan */
 function paidOn(kind, id) {
-  const coll = kind === 'invoice' ? DB.payments : DB.billPayments;
+  const pays = kind === 'invoice' ? DB.payments : DB.billPayments;
+  const credits = kind === 'invoice' ? DB.creditMemos : DB.vendorCredits;
   let s = 0;
-  for (const p of coll) for (const a of p.applied || []) if (a.docId === id) s += num(a.amount);
+  for (const p of pays) for (const a of p.applied || []) if (a.docId === id) s += num(a.amount) + num(a.pph);
+  for (const c of credits) for (const a of c.applied || []) if (a.docId === id) s += num(a.amount);
   return round2(s);
 }
 function invoiceBalance(inv) { return round2(salesTotals(inv).total - paidOn('invoice', inv.id)); }
 function billBalance(b) { return round2(purchaseTotal(b) - paidOn('bill', b.id)); }
+/* Jumlah kas/kredit sebuah pembayaran atau nota kredit yang belum diterapkan */
+function paymentAmount(p) { return p.amount != null && p.amount !== '' ? round2(num(p.amount)) : sum(p.applied || [], a => a.amount); }
+function unappliedOf(type, d) {
+  if (type === 'payment' || type === 'billPayment') return round2(paymentAmount(d) - sum(d.applied || [], a => a.amount));
+  if (type === 'creditMemo') return round2(salesTotals(d).total - sum(d.applied || [], a => a.amount));
+  if (type === 'vendorCredit') return round2(purchaseTotals(d).payable - sum(d.applied || [], a => a.amount));
+  return 0;
+}
+/* Kredit tersedia milik pelanggan/pemasok (mata uang dokumen dijumlah apa adanya per mata uang) */
+function availableCredits(kind, partyId, cur) {
+  const out = [];
+  const take = (type, list, key) => list.filter(d => d[key] === partyId && (!cur || curOf(d) === cur)).forEach(d => { const u = unappliedOf(type, d); if (u > 0.004) out.push({ type, d, amount: u }); });
+  if (kind === 'customer') { take('payment', DB.payments, 'customerId'); take('creditMemo', DB.creditMemos, 'customerId'); }
+  else { take('billPayment', DB.billPayments, 'vendorId'); take('vendorCredit', DB.vendorCredits, 'vendorId'); }
+  return out;
+}
+const ESTIMATE_STATUS = { pending: 'Menunggu', accepted: 'Diterima', rejected: 'Ditolak', invoiced: 'Sudah difakturkan' };
 function docStatus(kind, doc) {
+  const rate = fx(doc), t = todayISO();
+  if (kind === 'estimate') {
+    const total = salesTotals(doc).total;
+    let st = doc.status || 'pending';
+    if (st === 'pending' && doc.expiryDate && doc.expiryDate < t) return { key: 'expired', label: 'Kedaluwarsa', bal: 0, total, rate };
+    return { key: 'est-' + st, label: ESTIMATE_STATUS[st] || st, bal: 0, total, rate };
+  }
+  if (kind === 'purchaseOrder') {
+    const total = purchaseTotals(doc).total;
+    return doc.status === 'closed' ? { key: 'closed', label: doc.billId ? 'Sudah ditagih' : 'Ditutup', bal: 0, total, rate } : { key: 'open', label: 'Terbuka', bal: 0, total, rate };
+  }
   const total = kind === 'invoice' ? salesTotals(doc).total : purchaseTotal(doc);
   const bal = kind === 'invoice' ? invoiceBalance(doc) : billBalance(doc);
-  const t = todayISO();
-  if (bal <= 0.004) return { key: 'paid', label: 'Lunas', bal: 0, total };
+  if (bal <= 0.004) return { key: 'paid', label: 'Lunas', bal: 0, total, rate };
   const overdue = doc.dueDate && doc.dueDate < t;
-  if (overdue) return { key: 'overdue', label: `Jatuh tempo ${daysBetween(doc.dueDate, t)} hari`, bal, total };
-  if (bal < total) return { key: 'partial', label: 'Dibayar sebagian', bal, total };
+  if (overdue) return { key: 'overdue', label: `Jatuh tempo ${daysBetween(doc.dueDate, t)} hari`, bal, total, rate };
+  if (bal < total) return { key: 'partial', label: 'Dibayar sebagian', bal, total, rate };
   const dd = doc.dueDate ? daysBetween(t, doc.dueDate) : null;
-  return { key: 'open', label: dd === 0 ? 'Jatuh tempo hari ini' : dd != null ? `Jatuh tempo ${dd} hari lagi` : 'Belum dibayar', bal, total };
+  return { key: 'open', label: dd === 0 ? 'Jatuh tempo hari ini' : dd != null ? `Jatuh tempo ${dd} hari lagi` : 'Belum dibayar', bal, total, rate };
 }
+/* Saldo terbuka pihak dalam Rupiah (dokumen valas dikonversi dengan kurs dokumen) */
 function partyBalance(kind, id) {
-  if (kind === 'customer') return sum(DB.invoices.filter(i => i.customerId === id), invoiceBalance);
-  return sum(DB.bills.filter(b => b.vendorId === id), billBalance);
+  if (kind === 'customer') return round2(sum(DB.invoices.filter(i => i.customerId === id), i => invoiceBalance(i) * fx(i)) - sum(availableCredits('customer', id), c => c.amount * fx(c.d)));
+  return round2(sum(DB.bills.filter(b => b.vendorId === id), b => billBalance(b) * fx(b)) - sum(availableCredits('vendor', id), c => c.amount * fx(c.d)));
 }
 function qtyOnHand(item) {
   let q = num(item.qtyStart);
-  for (const d of [...DB.invoices, ...DB.salesReceipts]) for (const l of d.lines) if (l.itemId === item.id) q -= num(l.qty);
-  for (const d of [...DB.bills, ...DB.expenses]) for (const l of d.lines) if (l.itemId === item.id) q += num(l.qty);
+  for (const d of [...DB.invoices, ...DB.salesReceipts, ...DB.vendorCredits]) for (const l of d.lines) if (l.itemId === item.id) q -= num(l.qty);
+  for (const d of [...DB.bills, ...DB.expenses, ...DB.creditMemos]) for (const l of d.lines) if (l.itemId === item.id) q += num(l.qty);
   return round2(q);
 }
 
-/* ---------- Buku Besar (posting double-entry) ---------- */
+/* ---------- Buku Besar (posting double-entry, dalam Rupiah) ---------- */
 function purchaseLineAccount(l) {
   if (l.itemId) {
     const it = getItem(l.itemId);
@@ -166,58 +257,76 @@ function ledger() {
     if (dr < 0) { cr -= dr; dr = 0; } if (cr < 0) { dr -= cr; cr = 0; }
     P.push({ date, acct, dr, cr, ...src });
   };
-  const AR = sysAcct('ar')?.id, AP = sysAcct('ap')?.id, TAX = sysAcct('tax')?.id, INV = sysAcct('inventory')?.id;
-  const DISC = sysAcct('discount')?.id;
-  const salesPost = (doc, type, debitAcct) => {
-    const t = salesTotals(doc);
-    const src = { type, id: doc.id, num: doc.number, name: partyName('customer', doc.customerId), memo: doc.memo || '' };
-    add(doc.date, debitAcct, t.total, 0, src);
+  const S = k => sysAcct(k)?.id;
+  const AR = S('ar'), AP = S('ap'), TAX = S('tax'), INV = S('inventory'), DISC = S('discount'), VATIN = S('vat_in'), FX = S('fx'), PPHPRE = S('pph_prepaid');
+  const cls = d => ({ proj: d.projectId || '', loc: d.locationId || '' });
+  /* sign = 1: penjualan; -1: nota kredit (retur) */
+  const salesPost = (doc, type, mainAcct, sign = 1) => {
+    const t = salesTotals(doc), r = fx(doc);
+    const src = { type, id: doc.id, num: doc.number, name: partyName('customer', doc.customerId), memo: doc.memo || '', ...cls(doc) };
+    add(doc.date, mainAcct, sign * t.total * r, 0, src);
     for (const l of doc.lines) {
       const it = getItem(l.itemId);
       const amt = round2(num(l.qty) * num(l.rate));
-      add(doc.date, it?.incomeAcct || sysAcct('income')?.id, 0, amt, { ...src, memo: l.desc || it?.name || '' });
+      add(doc.date, it?.incomeAcct || S('income'), 0, sign * amt * r, { ...src, memo: l.desc || it?.name || '' });
       if (it && it.type === 'inventory' && num(it.cost)) {
         const c = round2(num(it.cost) * num(l.qty));
-        add(doc.date, it.expenseAcct || sysAcct('cogs')?.id, c, 0, { ...src, memo: 'HPP ' + it.name });
-        add(doc.date, INV, 0, c, { ...src, memo: 'HPP ' + it.name });
+        add(doc.date, it.expenseAcct || S('cogs'), sign * c, 0, { ...src, memo: 'HPP ' + it.name });
+        add(doc.date, INV, 0, sign * c, { ...src, memo: 'HPP ' + it.name });
       }
     }
-    add(doc.date, DISC, t.discount, 0, { ...src, memo: 'Diskon' });
-    add(doc.date, TAX, 0, t.tax, { ...src, memo: DB.company.taxName || 'Pajak' });
+    add(doc.date, DISC, sign * t.discount * r, 0, { ...src, memo: 'Diskon' });
+    add(doc.date, TAX, 0, sign * t.tax * r, { ...src, memo: DB.company.taxName || 'Pajak' });
+  };
+  /* sign = 1: tagihan/pengeluaran; -1: kredit pemasok */
+  const purchasePost = (doc, type, creditAcct, name, sign = 1) => {
+    const t = purchaseTotals(doc), r = fx(doc);
+    const src = { type, id: doc.id, num: doc.number, name, memo: doc.memo || '', ...cls(doc) };
+    for (const l of doc.lines) add(doc.date, purchaseLineAccount(l), sign * lineAmount(l) * r, 0, { ...src, memo: l.desc || src.memo });
+    add(doc.date, VATIN, sign * t.tax * r, 0, { ...src, memo: 'PPN Masukan' });
+    add(doc.date, creditAcct, 0, sign * t.payable * r, src);
+    if (t.pph) add(doc.date, S(doc.pphType), 0, sign * t.pph * r, { ...src, memo: (PPH_TYPES[doc.pphType]?.label || 'PPh') + ' dipotong' });
+  };
+  /* Pembayaran: kas pada kurs pembayaran, piutang/utang pada kurs dokumen; selisih → laba/rugi kurs */
+  const payPost = (p, type, isRcv) => {
+    const rp = fx(p), docs = isRcv ? DB.invoices : DB.bills, ctrl = isRcv ? AR : AP;
+    const src = { type, id: p.id, num: p.number, name: partyName(isRcv ? 'customer' : 'vendor', isRcv ? p.customerId : p.vendorId), memo: p.memo || '', ...cls(p) };
+    const cash = paymentAmount(p) * rp;
+    let ctl = 0, pph = 0;
+    for (const a of p.applied || []) { const d = docs.find(x => x.id === a.docId); const rd = d ? fx(d) : rp; ctl += (num(a.amount) + num(a.pph)) * rd; pph += num(a.pph) * rp; }
+    ctl += unappliedOf(type, p) * rp;
+    ctl = round2(ctl); pph = round2(pph);
+    if (isRcv) {
+      add(p.date, p.depositAcct, cash, 0, src);
+      add(p.date, PPHPRE, pph, 0, { ...src, memo: 'PPh dipotong pelanggan' });
+      add(p.date, ctrl, 0, ctl, src);
+      add(p.date, FX, 0, round2(cash + pph - ctl), { ...src, memo: 'Selisih kurs' });
+    } else {
+      add(p.date, ctrl, ctl, 0, src);
+      add(p.date, p.payAcct, 0, cash, src);
+      add(p.date, FX, 0, round2(ctl - cash), { ...src, memo: 'Selisih kurs' });
+    }
   };
   for (const d of DB.invoices) salesPost(d, 'invoice', AR);
   for (const d of DB.salesReceipts) salesPost(d, 'salesReceipt', d.depositAcct);
-  for (const p of DB.payments) {
-    const amt = sum(p.applied || [], a => a.amount);
-    const src = { type: 'payment', id: p.id, num: p.number, name: partyName('customer', p.customerId), memo: p.memo || '' };
-    add(p.date, p.depositAcct, amt, 0, src); add(p.date, AR, 0, amt, src);
-  }
-  for (const b of DB.bills) {
-    const src = { type: 'bill', id: b.id, num: b.number, name: partyName('vendor', b.vendorId), memo: b.memo || '' };
-    for (const l of b.lines) add(b.date, purchaseLineAccount(l), lineAmount(l), 0, { ...src, memo: l.desc || src.memo });
-    add(b.date, AP, 0, purchaseTotal(b), src);
-  }
-  for (const p of DB.billPayments) {
-    const amt = sum(p.applied || [], a => a.amount);
-    const src = { type: 'billPayment', id: p.id, num: p.number, name: partyName('vendor', p.vendorId), memo: p.memo || '' };
-    add(p.date, AP, amt, 0, src); add(p.date, p.payAcct, 0, amt, src);
-  }
-  for (const e of DB.expenses) {
-    const src = { type: 'expense', id: e.id, num: e.number, name: partyName(e.payeeType, e.payeeId), memo: e.memo || '' };
-    for (const l of e.lines) add(e.date, purchaseLineAccount(l), lineAmount(l), 0, { ...src, memo: l.desc || src.memo });
-    add(e.date, e.payAcct, 0, purchaseTotal(e), src);
-  }
+  for (const d of DB.creditMemos) salesPost(d, 'creditMemo', AR, -1);
+  for (const p of DB.payments) payPost(p, 'payment', true);
+  for (const b of DB.bills) purchasePost(b, 'bill', AP, partyName('vendor', b.vendorId));
+  for (const b of DB.vendorCredits) purchasePost(b, 'vendorCredit', AP, partyName('vendor', b.vendorId), -1);
+  for (const p of DB.billPayments) payPost(p, 'billPayment', false);
+  for (const e of DB.expenses) purchasePost(e, 'expense', e.payAcct, partyName(e.payeeType, e.payeeId));
   for (const d of DB.deposits) {
-    const src = { type: 'deposit', id: d.id, num: d.number, name: partyName(null, d.payeeId), memo: d.memo || '' };
-    add(d.date, d.depositAcct, purchaseTotal(d), 0, src);
-    for (const l of d.lines) add(d.date, l.acct, 0, lineAmount(l), { ...src, memo: l.desc || src.memo });
+    const r = fx(d);
+    const src = { type: 'deposit', id: d.id, num: d.number, name: partyName(null, d.payeeId), memo: d.memo || '', ...cls(d) };
+    add(d.date, d.depositAcct, sum(d.lines, lineAmount) * r, 0, src);
+    for (const l of d.lines) add(d.date, l.acct, 0, lineAmount(l) * r, { ...src, memo: l.desc || src.memo });
   }
   for (const t of DB.transfers) {
-    const src = { type: 'transfer', id: t.id, num: t.number, name: '', memo: t.memo || '' };
+    const src = { type: 'transfer', id: t.id, num: t.number, name: '', memo: t.memo || '', ...cls(t) };
     add(t.date, t.toAcct, num(t.amount), 0, src); add(t.date, t.fromAcct, 0, num(t.amount), src);
   }
   for (const j of DB.journals) {
-    for (const l of j.lines) add(j.date, l.acct, num(l.debit), num(l.credit), { type: 'journal', id: j.id, num: j.number, name: partyName(null, l.partyId), memo: l.desc || j.memo || '' });
+    for (const l of j.lines) add(j.date, l.acct, num(l.debit), num(l.credit), { type: 'journal', id: j.id, num: j.number, name: partyName(null, l.partyId), memo: l.desc || j.memo || '', proj: l.projectId || j.projectId || '', loc: l.locationId || j.locationId || '' });
   }
   P.sort((a, b) => a.date.localeCompare(b.date));
   _ledger = P;
@@ -235,11 +344,12 @@ function acctBalance(acctId, from = null, to = null) {
   }
   return round2(isDebitNormal(a.type) ? s : -s);
 }
-function balancesMap(from = null, to = null) {
+function balancesMap(from = null, to = null, pred = null) {
   const m = {};
   for (const p of ledger()) {
     if (from && p.date < from) continue;
     if (to && p.date > to) continue;
+    if (pred && !pred(p)) continue;
     m[p.acct] = (m[p.acct] || 0) + p.dr - p.cr;
   }
   const out = {};
@@ -252,14 +362,18 @@ function fiscalYearStart(asOf) {
   if (+asOf.slice(5, 7) < fm) y--;
   return `${y}-${String(fm).padStart(2, '0')}-01`;
 }
-function plSummary(from, to) {
-  const b = balancesMap(from, to);
+function plSummary(from, to, pred = null) {
+  const b = balancesMap(from, to, pred);
   const r = { income: 0, oi: 0, cogs: 0, expense: 0, oe: 0 };
   for (const a of DB.accounts) if (r[a.type] !== undefined) r[a.type] += b[a.id];
   r.gross = r.income - r.cogs;
   r.net = r.gross - r.expense + r.oi - r.oe;
   return r;
 }
+
+/* ---------- Tutup buku ---------- */
+const closeDate = () => DB.company.closeDate || '';
+const isClosedDate = d => !!(closeDate() && d && d <= closeDate());
 
 /* ---------- CRUD transaksi ---------- */
 async function saveTxn(type, doc) {
@@ -272,22 +386,33 @@ async function deleteTxn(type, id) {
   await delRecord(COLLECTION[type], id);
 }
 function txnRefs(type, id) {
-  if (type === 'invoice') return DB.payments.filter(p => (p.applied || []).some(a => a.docId === id));
-  if (type === 'bill') return DB.billPayments.filter(p => (p.applied || []).some(a => a.docId === id));
+  const ref = list => list.filter(p => (p.applied || []).some(a => a.docId === id));
+  if (type === 'invoice') return [...ref(DB.payments), ...ref(DB.creditMemos)];
+  if (type === 'bill') return [...ref(DB.billPayments), ...ref(DB.vendorCredits)];
   return [];
 }
 function getTxn(type, id) { return byId(COLLECTION[type], id); }
+/* Daftar semua transaksi; total & saldo dalam Rupiah (h), juga dalam mata uang dokumen */
 function allTxns() {
   const out = [];
-  const push = (type, d, extra) => out.push({ type, id: d.id, date: d.date, num: d.number, ...extra });
+  const push = (type, d, extra) => {
+    const r = fx(d);
+    out.push({ type, id: d.id, date: d.date, num: d.number, cur: curOf(d), rate: r, ...extra, totalDoc: extra.total, total: round2(extra.total * r), balance: round2((extra.balance || 0) * r), proj: d.projectId || '', loc: d.locationId || '' });
+  };
+  const closed = { key: 'closed', label: 'Selesai' };
+  const creditSt = (type, d) => { const u = unappliedOf(type, d); return u > 0.004 ? { key: 'credit', label: `Kredit tersisa ${moneyC(u, curOf(d))}` } : { key: 'closed', label: type === 'payment' || type === 'billPayment' ? 'Selesai' : 'Terpakai' }; };
   DB.invoices.forEach(d => { const s = docStatus('invoice', d); push('invoice', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: s.total, balance: s.bal, status: s, due: d.dueDate, memo: d.memo }); });
-  DB.salesReceipts.forEach(d => push('salesReceipt', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: salesTotals(d).total, balance: 0, status: { key: 'paid', label: 'Lunas' }, memo: d.memo }));
-  DB.payments.forEach(d => push('payment', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: sum(d.applied || [], a => a.amount), balance: 0, status: { key: 'closed', label: 'Selesai' }, memo: d.memo }));
+  DB.salesReceipts.forEach(d => push('salesReceipt', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: salesTotals(d).total, status: { key: 'paid', label: 'Lunas' }, memo: d.memo }));
+  DB.payments.forEach(d => push('payment', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: paymentAmount(d), status: creditSt('payment', d), memo: d.memo }));
+  DB.creditMemos.forEach(d => push('creditMemo', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: -salesTotals(d).total, status: creditSt('creditMemo', d), memo: d.memo }));
+  DB.estimates.forEach(d => { const s = docStatus('estimate', d); push('estimate', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: s.total, status: s, due: d.expiryDate, memo: d.memo }); });
   DB.bills.forEach(d => { const s = docStatus('bill', d); push('bill', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: s.total, balance: s.bal, status: s, due: d.dueDate, memo: d.memo }); });
-  DB.billPayments.forEach(d => push('billPayment', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: sum(d.applied || [], a => a.amount), balance: 0, status: { key: 'closed', label: 'Selesai' }, memo: d.memo }));
-  DB.expenses.forEach(d => push('expense', d, { party: partyName(d.payeeType, d.payeeId), partyId: d.payeeId, total: purchaseTotal(d), balance: 0, status: { key: 'paid', label: 'Dibayar' }, memo: d.memo, acct: d.payAcct }));
-  DB.deposits.forEach(d => push('deposit', d, { party: partyName(null, d.payeeId), partyId: d.payeeId, total: purchaseTotal(d), balance: 0, status: { key: 'closed', label: 'Selesai' }, memo: d.memo }));
-  DB.transfers.forEach(d => push('transfer', d, { party: `${acctName(d.fromAcct)} → ${acctName(d.toAcct)}`, total: num(d.amount), balance: 0, status: { key: 'closed', label: 'Selesai' }, memo: d.memo }));
-  DB.journals.forEach(d => push('journal', d, { party: '', total: sum(d.lines, l => l.debit), balance: 0, status: { key: 'closed', label: 'Selesai' }, memo: d.memo }));
+  DB.billPayments.forEach(d => push('billPayment', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: paymentAmount(d), status: creditSt('billPayment', d), memo: d.memo }));
+  DB.vendorCredits.forEach(d => push('vendorCredit', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: -purchaseTotals(d).payable, status: creditSt('vendorCredit', d), memo: d.memo }));
+  DB.purchaseOrders.forEach(d => { const s = docStatus('purchaseOrder', d); push('purchaseOrder', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: s.total, status: s, due: d.dueDate, memo: d.memo }); });
+  DB.expenses.forEach(d => push('expense', d, { party: partyName(d.payeeType, d.payeeId), partyId: d.payeeId, total: purchaseTotal(d), status: { key: 'paid', label: 'Dibayar' }, memo: d.memo, acct: d.payAcct }));
+  DB.deposits.forEach(d => push('deposit', d, { party: partyName(null, d.payeeId), partyId: d.payeeId, total: sum(d.lines, lineAmount), status: closed, memo: d.memo }));
+  DB.transfers.forEach(d => push('transfer', d, { party: `${acctName(d.fromAcct)} → ${acctName(d.toAcct)}`, total: num(d.amount), status: closed, memo: d.memo }));
+  DB.journals.forEach(d => push('journal', d, { party: '', total: sum(d.lines, l => l.debit), status: closed, memo: d.memo }));
   return out.sort((a, b) => b.date.localeCompare(a.date) || String(b.num).localeCompare(String(a.num)));
 }

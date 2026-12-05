@@ -237,9 +237,9 @@ function matchCandidates(line, taken) {
   }
   const amt = Math.abs(line.amount);
   if (line.amount > 0) {
-    for (const inv of DB.invoices) { const b = invoiceBalance(inv); if (b > 0 && round2(b - amt) === 0) out.push({ kind: 'invoice', id: inv.id, score: 20, label: `Terima pembayaran Faktur ${inv.number} · ${partyName('customer', inv.customerId)}` }); }
+    for (const inv of DB.invoices) { if (curOf(inv) !== HOME_CUR) continue; const b = invoiceBalance(inv); if (b > 0 && round2(b - amt) === 0) out.push({ kind: 'invoice', id: inv.id, score: 20, label: `Terima pembayaran Faktur ${inv.number} · ${partyName('customer', inv.customerId)}` }); }
   } else {
-    for (const bill of DB.bills) { const b = billBalance(bill); if (b > 0 && round2(b - amt) === 0) out.push({ kind: 'bill', id: bill.id, score: 20, label: `Bayar Tagihan ${bill.number || ''} · ${partyName('vendor', bill.vendorId)}` }); }
+    for (const bill of DB.bills) { if (curOf(bill) !== HOME_CUR) continue; const b = billBalance(bill); if (b > 0 && round2(b - amt) === 0) out.push({ kind: 'bill', id: bill.id, score: 20, label: `Bayar Tagihan ${bill.number || ''} · ${partyName('vendor', bill.vendorId)}` }); }
   }
   return out.sort((a, b) => a.score - b.score).slice(0, 6);
 }
@@ -253,12 +253,12 @@ function buildLineOps(line, decision, payee) {
     upd.status = 'matched'; upd.txnKey = decision.slice(6);
   } else if (decision.startsWith('invoice:')) {
     const inv = getTxn('invoice', decision.slice(8));
-    const doc = { id: uid(), number: nextNumber('payment'), date: line.date, customerId: inv.customerId, depositAcct: acct.id, method: 'Transfer Bank', memo, applied: [{ docId: inv.id, amount: amt }], created: new Date().toISOString(), fromBank: line.id };
+    const doc = { id: uid(), number: nextNumber('payment'), date: line.date, customerId: inv.customerId, depositAcct: acct.id, method: 'Transfer Bank', memo, amount: amt, applied: [{ docId: inv.id, amount: amt }], created: new Date().toISOString(), fromBank: line.id };
     bumpNumber('payment', doc.number); ops.push({ coll: 'payments', data: doc });
     upd.status = 'added'; upd.txnKey = 'payment:' + doc.id;
   } else if (decision.startsWith('bill:')) {
     const bill = getTxn('bill', decision.slice(5));
-    const doc = { id: uid(), number: nextNumber('billPayment'), date: line.date, vendorId: bill.vendorId, payAcct: acct.id, method: 'Transfer Bank', memo, applied: [{ docId: bill.id, amount: amt }], created: new Date().toISOString(), fromBank: line.id };
+    const doc = { id: uid(), number: nextNumber('billPayment'), date: line.date, vendorId: bill.vendorId, payAcct: acct.id, method: 'Transfer Bank', memo, amount: amt, applied: [{ docId: bill.id, amount: amt }], created: new Date().toISOString(), fromBank: line.id };
     bumpNumber('billPayment', doc.number); ops.push({ coll: 'billPayments', data: doc });
     upd.status = 'added'; upd.txnKey = 'billPayment:' + doc.id;
   } else if (decision.startsWith('cat:')) {

@@ -51,7 +51,7 @@ function pageAccounts(params) {
   list.sort((a, b) => order[a.type] - order[b.type] || String(a.code).localeCompare(String(b.code)));
   const plType = t => ['income', 'oi', 'cogs', 'expense', 'oe'].includes(t);
   return pageHead('Bagan Akun', `<button class="btn" data-new="journal">Jurnal umum</button><button class="btn primary" data-acct-new>${icon('plus', 16)} Akun baru</button>`) +
-    tabs([['#/accounts', 'Bagan Akun'], ['#/journals', 'Jurnal Umum'], ['#/tax', 'Pajak']], '#/accounts') +
+    tabs(ACCT_TABS, '#/accounts') +
     `<div class="filters" data-filters>
       <select class="input" name="type"><option value="">Semua tipe</option>${ACCOUNT_TYPES.map(t => `<option value="${t.key}" ${params.type === t.key ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
       <input class="input search" name="q" placeholder="Cari nama atau kode akun" value="${esc(params.q || '')}">
@@ -75,41 +75,13 @@ function pageAccount(id, params) {
 function pageJournals(params) {
   const rows = DB.journals.filter(j => { const { from, to } = periodRange(params.p || 'all'); return j.date >= from && j.date <= to; }).sort((a, b) => b.date.localeCompare(a.date));
   return pageHead('Jurnal Umum', `<button class="btn primary" data-new="journal">${icon('plus', 16)} Jurnal baru</button>`) +
-    tabs([['#/accounts', 'Bagan Akun'], ['#/journals', 'Jurnal Umum'], ['#/tax', 'Pajak']], '#/journals') +
+    tabs(ACCT_TABS, '#/journals') +
     `<div class="filters" data-filters>${periodSelect('p', params.p || 'all', ['all', 'this_month', 'last_month', 'this_quarter', 'this_year', 'last_year'])}</div>` +
     dataTable([
       { h: 'Tanggal', f: j => fmtDate(j.date) },
       { h: 'No.', f: j => `<a href="#" data-open="journal" data-id="${j.id}">${esc(j.number)}</a>` },
-      { h: 'Memo', f: j => esc(j.memo) },
+      { h: 'Memo', f: j => esc(j.memo) + (j.depMonth ? ' <span class="pill">Penyusutan otomatis</span>' : '') + (j.recurringId ? ' <span class="pill">Berulang</span>' : '') },
       { h: 'Akun', cls: 'muted small', f: j => j.lines.map(l => esc(acctName(l.acct))).slice(0, 3).join(', ') + (j.lines.length > 3 ? ` +${j.lines.length - 3}` : '') },
       { h: 'Jumlah', cls: 'num', f: j => money(sum(j.lines, l => l.debit)) },
     ], rows, { empty: 'Belum ada jurnal umum.' });
-}
-function pageTax(params) {
-  const tax = sysAcct('tax');
-  const year = +(params.y || todayISO().slice(0, 4));
-  const rows = [];
-  for (let m = 1; m <= 12; m++) {
-    const s = `${year}-${String(m).padStart(2, '0')}-01`, e = monthEnd(s);
-    const P = ledger().filter(p => p.acct === tax.id && p.date >= s && p.date <= e);
-    const collected = sum(P.filter(p => p.type === 'invoice' || p.type === 'salesReceipt'), p => p.cr - p.dr);
-    const paid = sum(P.filter(p => !['invoice', 'salesReceipt'].includes(p.type)), p => p.dr - p.cr);
-    const base = sum([...DB.invoices, ...DB.salesReceipts].filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return t.tax ? t.subtotal - t.discount : 0; });
-    rows.push({ label: MONTHS_LONG[m - 1], s, base, collected, paid });
-  }
-  const out = acctBalance(tax.id);
-  return pageHead('Pajak', `<button class="btn primary" data-new="expense">Catat setoran pajak</button>`) +
-    tabs([['#/accounts', 'Bagan Akun'], ['#/journals', 'Jurnal Umum'], ['#/tax', 'Pajak']], '#/tax') +
-    `<div class="stat-row"><div class="card stat"><span class="muted">${esc(DB.company.taxName)} terutang saat ini</span><b>${money(out)}</b></div>
-     <div class="card stat"><span class="muted">Tarif default</span><b>${num(DB.company.taxRate)}%</b></div>
-     <div class="card stat"><span class="muted">Akun pajak</span><b><a href="#/account/${tax.id}">${esc(tax.name)}</a></b></div></div>
-     <p class="muted small">Untuk mencatat setoran pajak, buat <b>Pengeluaran</b> dengan kategori <b>${esc(tax.name)}</b>.</p>
-     <div class="filters" data-filters><select class="input" name="y">${[2, 1, 0].map(i => +todayISO().slice(0, 4) - i).map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select></div>` +
-    dataTable([
-      { h: 'Masa pajak', f: r => `${r.label} ${year}` },
-      { h: 'DPP (penjualan kena pajak)', cls: 'num', f: r => money(r.base) },
-      { h: esc(DB.company.taxName) + ' dipungut', cls: 'num', f: r => money(r.collected) },
-      { h: 'Disetor / penyesuaian', cls: 'num', f: r => money(r.paid) },
-      { h: 'Neto', cls: 'num', f: r => money(r.collected - r.paid) },
-    ], rows, { foot: `<tr><td><b>Total</b></td><td class="num"><b>${money(sum(rows, r => r.base))}</b></td><td class="num"><b>${money(sum(rows, r => r.collected))}</b></td><td class="num"><b>${money(sum(rows, r => r.paid))}</b></td><td class="num"><b>${money(sum(rows, r => r.collected - r.paid))}</b></td></tr>` });
 }

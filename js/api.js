@@ -3,13 +3,15 @@
    Lapisan penyimpanan: mode "remote" (server + login multi-pengguna)
    atau "local" (localStorage, bila dibuka tanpa server)
    ========================================================= */
-const API = { mode: 'local', user: null, company: null, rev: 0, epoch: 0, revs: new Map(), syncing: false, timer: null };
+const API = { mode: 'local', user: null, company: null, rev: 0, epoch: 0, revs: new Map(), syncing: false, timer: null, override: null };
 const ROLE_LABEL = { admin: 'Admin', standard: 'Standar', viewer: 'Hanya lihat' };
 
 async function apiFetch(method, path, body) {
   let r;
   try {
-    r = await fetch('/api' + path, { method, credentials: 'same-origin', headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const headers = body !== undefined ? { 'Content-Type': 'application/json' } : {};
+    if (API.override && method !== 'GET') headers['X-Close-Override'] = encodeURIComponent(API.override);
+    r = await fetch('/api' + path, { method, credentials: 'same-origin', headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch (e) { const err = new Error('Tidak dapat terhubung ke server'); err.status = 0; throw err; }
   let j = null;
   try { j = await r.json(); } catch (_) { /* bukan JSON */ }
@@ -39,6 +41,7 @@ async function loadRemote() {
   const d = await apiFetch('GET', '/data');
   const db = emptyDB();
   db.company = Object.assign(db.company, d.company.settings, { name: d.company.name });
+  for (const k of ALL_COLLECTIONS) if (!d.collections[k]) d.collections[k] = [];
   for (const k of Object.keys(d.collections)) db[k] = d.collections[k];
   db.accounts.sort((x, y) => String(x.code).localeCompare(String(y.code)));
   DB = db; _ledger = null;
@@ -49,11 +52,17 @@ async function loadRemote() {
     const fresh = freshCompany();
     fresh.company.name = d.company.name;
     await replaceAll(fresh, 'Menyiapkan bagan akun standar');
+    return;
   }
+  // Data dari versi lama: tambahkan akun sistem baru (PPN Masukan, PPh, selisih kurs, ...)
+  const probe = { accounts: DB.accounts.slice() };
+  const added = ensureSysAccounts(probe);
+  if (added.length && can('write')) { try { await commitBatch(added.map(a => ({ coll: 'accounts', data: a })), 'Menambahkan akun sistem baru'); } catch (_) { /* pengguna lain mungkin sudah menambahkan */ } }
 }
 function applyCompany(c) {
   API.company = c;
   DB.company = Object.assign(emptyDB().company, c.settings, { name: c.name });
+  _ledger = null;
 }
 async function syncNow() {
   if (!isRemote() || API.syncing || !API.user) return;
@@ -108,7 +117,9 @@ async function putRecord(coll, rec) {
       if (r.renumberedFrom) toast(`Nomor ${r.renumberedFrom} sudah dipakai; disimpan sebagai ${r.record.number}`);
       return r.record;
     } catch (e) { await onWriteError(e, coll, rec.id); throw e; }
+    finally { API.override = null; }
   }
+  API.override = null;
   upsertLocal(coll, rec); saveDB();
   return rec;
 }
@@ -119,7 +130,9 @@ async function delRecord(coll, id) {
       removeLocal(coll, id); API.revs.delete(recKey(coll, id));
       return;
     } catch (e) { await onWriteError(e, coll, id); throw e; }
+    finally { API.override = null; }
   }
+  API.override = null;
   removeLocal(coll, id); saveDB();
 }
 /* Beberapa perubahan sekaligus, atomik di server.
@@ -133,12 +146,14 @@ async function commitBatch(ops, summary) {
     let r;
     try { r = await apiFetch('POST', '/records/bulk', { ops: payload, summary }); }
     catch (e) { if (e.data?.coll) await onWriteError(e, e.data.coll, e.data.id); else if (e.status === 401) showAuth('Sesi Anda berakhir. Silakan masuk lagi.'); throw e; }
+    finally { API.override = null; }
     return r.results.map(res => {
       if (res.deleted || res.ok) { removeLocal(res.coll, res.id); API.revs.delete(recKey(res.coll, res.id)); return null; }
       upsertLocal(res.coll, res.record); API.revs.set(recKey(res.coll, res.record.id), res.rev);
       return res.record;
     });
   }
+  API.override = null;
   const out = ops.map(o => { if (o.delete) { removeLocal(o.coll, o.id); return null; } upsertLocal(o.coll, o.data); return o.data; });
   saveDB();
   return out;
@@ -159,8 +174,24 @@ async function replaceAll(newDB, reason) {
     await loadRemote();
     return;
   }
-  DB = Object.assign(emptyDB(), newDB); saveDB();
+  DB = normalizeDB(newDB); _ledger = null; saveDB();
 }
+/* ---------- Lampiran ---------- */
+const MAX_FILE_REMOTE = 10 * 1024 * 1024, MAX_FILE_LOCAL = 1.5 * 1024 * 1024;
+function readAsDataURL(file) { return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error('Gagal membaca file')); r.readAsDataURL(file); }); }
+async function uploadFile(file) {
+  const max = isRemote() ? MAX_FILE_REMOTE : MAX_FILE_LOCAL;
+  if (file.size > max) throw new Error(`Ukuran ${file.name} melebihi ${Math.round(max / 1048576 * 10) / 10} MB${isRemote() ? '' : ' (mode lokal)'}`);
+  const dataUrl = await readAsDataURL(file);
+  const meta = { name: file.name, size: file.size, mime: file.type || 'application/octet-stream' };
+  if (isRemote()) { const r = await apiFetch('POST', '/files', { ...meta, data: dataUrl.split(',')[1] || '' }); return r.file; }
+  return { id: uid(), ...meta, data: dataUrl };
+}
+function fileHref(att) {
+  if (att.data) { try { const [h, b] = att.data.split(','); const bin = atob(b); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return URL.createObjectURL(new Blob([u], { type: h.slice(5).split(';')[0] })); } catch (_) { return '#'; } }
+  return '/api/files/' + encodeURIComponent(att.id);
+}
+
 async function onWriteError(e, coll, id) {
   if (e.status === 401) { showAuth('Sesi Anda berakhir. Silakan masuk lagi.'); return; }
   if (e.status === 409 && e.data) {
@@ -169,7 +200,7 @@ async function onWriteError(e, coll, id) {
     refresh();
   }
 }
-function errMsg(e) { return e.status === 403 ? 'Anda tidak memiliki izin untuk tindakan ini' : e.message; }
+function errMsg(e) { return e.status === 403 && !e.data?.error ? 'Anda tidak memiliki izin untuk tindakan ini' : e.message; }
 
 /* =========================================================
    Layar masuk / daftar
@@ -225,6 +256,9 @@ function enterApp() {
   updateChrome();
   if (isRemote()) startSync();
   render();
+  clearInterval(API.recurTimer);
+  setTimeout(() => runRecurring(), 300);
+  API.recurTimer = setInterval(() => runRecurring(), 15 * 60 * 1000);
 }
 async function logout() {
   try { await apiFetch('POST', '/auth/logout', {}); } catch (_) { /* abaikan */ }

@@ -15,14 +15,23 @@ const NAV = [
   ['settings', '#/settings', 'Pengaturan', 'gear'],
 ];
 const NEW_MENU = [
-  ['Pelanggan', [['invoice', 'Faktur'], ['payment', 'Terima pembayaran'], ['salesReceipt', 'Kuitansi penjualan'], ['customer', 'Pelanggan baru']]],
-  ['Pemasok', [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['vendor', 'Pemasok baru']]],
-  ['Lainnya', [['deposit', 'Setoran bank'], ['transfer', 'Transfer'], ['journal', 'Jurnal umum'], ['item', 'Produk/layanan']]],
+  ['Pelanggan', [['invoice', 'Faktur'], ['payment', 'Terima pembayaran'], ['estimate', 'Penawaran'], ['salesReceipt', 'Kuitansi penjualan'], ['creditMemo', 'Nota kredit'], ['customer', 'Pelanggan baru']]],
+  ['Pemasok', [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['purchaseOrder', 'Pesanan pembelian'], ['vendorCredit', 'Kredit pemasok'], ['vendor', 'Pemasok baru']]],
+  ['Lainnya', [['deposit', 'Setoran bank'], ['transfer', 'Transfer'], ['journal', 'Jurnal umum'], ['recurring', 'Transaksi berulang'], ['asset', 'Aset tetap'], ['item', 'Produk/layanan']]],
 ];
 
 route('/dashboard', p => pageDashboard(p), 'dashboard');
 route('/sales', p => pageSales(p), 'sales');
 route('/invoices', p => pageInvoices(p), 'sales');
+route('/estimates', p => pageEstimates(p), 'sales');
+route('/purchase-orders', p => pagePurchaseOrders(p), 'expenses');
+route('/assets', p => pageAssets(p), 'accounting');
+route('/budgets', () => pageBudgets(), 'accounting');
+route('/budget/:id', id => pageBudget(id), 'accounting');
+route('/recurring', p => pageRecurring(p), 'accounting');
+route('/classes', () => pageClasses(), 'accounting');
+route('/email-settings', () => pageEmailSettings(), 'settings');
+route('/backups', () => pageBackups(), 'settings');
 route('/customers', p => pageCustomers(p), 'customers');
 route('/customer/:id', (id, p) => contactDetail('customer', id, p), 'customers');
 route('/products', p => pageProducts(p), 'products');
@@ -70,9 +79,11 @@ function startNew(t, partyId) {
     case 'customer': return openContactForm('customer');
     case 'vendor': return openContactForm('vendor');
     case 'item': return openItemForm();
-    case 'invoice': case 'salesReceipt': return openTxn(t, null, { customerId: party });
+    case 'recurring': return openRecurringForm(null);
+    case 'asset': return openAssetForm(null);
+    case 'invoice': case 'salesReceipt': case 'estimate': case 'creditMemo': return openTxn(t, null, { customerId: party });
     case 'payment': return openTxn(t, null, { customerId: party });
-    case 'bill': case 'billPayment': return openTxn(t, null, { vendorId: party });
+    case 'bill': case 'billPayment': case 'purchaseOrder': case 'vendorCredit': return openTxn(t, null, { vendorId: party });
     case 'expense': {
       const preset = {};
       if (party) { preset.payeeId = party; preset.payeeType = getVendor(party) ? 'vendor' : 'customer'; }
@@ -130,6 +141,23 @@ document.addEventListener('click', async e => {
   if ((el = t.closest('#btn-new'))) { $('#new-menu').classList.toggle('open'); return; }
   if ((el = t.closest('[data-new]'))) { e.preventDefault(); startNew(el.dataset.new, el.dataset.party); return; }
   if ((el = t.closest('[data-open]'))) { e.preventDefault(); $('#search-results').classList.remove('open'); openTxn(el.dataset.open, el.dataset.id); return; }
+  if ((el = t.closest('[data-est-invoice]'))) { if (can('write')) convertEstimate(el.dataset.estInvoice); return; }
+  if ((el = t.closest('[data-po-bill]'))) { if (can('write')) convertPO(el.dataset.poBill); return; }
+  if (t.closest('[data-remind-overdue]')) { sendOverdueReminders(); return; }
+  if (t.closest('[data-recur-new]')) { openRecurringForm(null); return; }
+  if ((el = t.closest('[data-recur-edit]'))) { e.preventDefault(); openRecurringForm(el.dataset.recurEdit); return; }
+  if ((el = t.closest('[data-recur-run]'))) { if (can('write')) runRecurringNow(el.dataset.recurRun); else toast('Peran Anda hanya dapat melihat data', 'err'); return; }
+  if (t.closest('[data-budget-new]')) { openBudgetNew(); return; }
+  if (t.closest('[data-asset-new]')) { openAssetForm(null); return; }
+  if ((el = t.closest('[data-asset-edit]'))) { e.preventDefault(); openAssetForm(el.dataset.assetEdit); return; }
+  if ((el = t.closest('[data-asset-sched]'))) { openAssetSchedule(el.dataset.assetSched); return; }
+  if ((el = t.closest('[data-asset-dispose]'))) { openAssetDispose(el.dataset.assetDispose); return; }
+  if (t.closest('[data-dep-run]')) { openDepreciationRun(); return; }
+  if ((el = t.closest('[data-class-new]'))) { openClassForm(el.dataset.classNew); return; }
+  if ((el = t.closest('[data-class-edit]'))) { openClassForm(null, el.dataset.classEdit); return; }
+  if ((el = t.closest('[data-fp-csv]'))) { exportFakturPajakCSV(el.dataset.fpCsv); return; }
+  if ((el = t.closest('[data-nsfp-fill]'))) { fillNSFP(el.dataset.nsfpFill); return; }
+  if (t.closest('[data-export-now]')) { exportBackup(); return; }
   if ((el = t.closest('[data-receive]'))) { const inv = getTxn('invoice', el.dataset.receive); openPaymentForm('payment', null, { customerId: inv.customerId, docId: inv.id }); return; }
   if ((el = t.closest('[data-paybill]'))) { const b = getTxn('bill', el.dataset.paybill); openPaymentForm('billPayment', null, { vendorId: b.vendorId, docId: b.id }); return; }
   if ((el = t.closest('[data-print]')) && el.dataset.print.includes(':')) { const [ty, id] = el.dataset.print.split(':'); printDoc(ty, id); return; }
@@ -165,6 +193,7 @@ document.addEventListener('input', e => {
   _filterTimer = setTimeout(() => { const pos = e.target.selectionStart; setQuery({ [e.target.name]: e.target.value }); setTimeout(() => { const s = $(`#main [data-filters] [name="${e.target.name}"]`); if (s) { s.focus(); try { s.setSelectionRange(pos, pos); } catch (_) {} } }, 0); }, 300);
 });
 document.addEventListener('change', e => {
+  if (e.target.matches('input[data-import]')) { importBackupFile(e.target); return; }
   const f = e.target.closest('#main [data-filters]');
   if (!f || e.target.classList.contains('search')) return;
   const v = e.target.type === 'checkbox' ? (e.target.checked ? e.target.value : '') : e.target.value;

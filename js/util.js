@@ -13,6 +13,13 @@ function money(n, symbol = true) {
   const s = _nf.format(Math.abs(n));
   return (n < 0 ? '-' : '') + (symbol ? 'Rp ' : '') + s;
 }
+const _nf2 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/* Jumlah dalam mata uang tertentu (IDR → "Rp") */
+function moneyC(n, cur, symbol = true) {
+  if (!cur || cur === 'IDR') return money(n, symbol);
+  n = round2(n);
+  return (n < 0 ? '-' : '') + (symbol ? cur + ' ' : '') + (cur === 'JPY' ? _nf : _nf2).format(Math.abs(n));
+}
 function moneyShort(n) {
   const a = Math.abs(n), sign = n < 0 ? '-' : '';
   if (a >= 1e9) return sign + 'Rp ' + _nf.format(round2(a / 1e9)) + ' M';

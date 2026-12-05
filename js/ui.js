@@ -21,6 +21,11 @@ const ICONS = {
   print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="1"/><path d="M6 14h12v7H6z"/>',
   download: '<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  clip: '<path d="M21 11.5l-8.5 8.5a5 5 0 0 1-7-7L14 4.5a3.3 3.3 0 0 1 4.7 4.7L10.2 17.7a1.7 1.7 0 0 1-2.4-2.4L15.5 7.6"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7M12 17h.01"/>',
 };
 const icon = (name, size = 18) => `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name] || ''}</svg>`;
@@ -71,6 +76,20 @@ function confirmDialog(msg, { okText = 'Ya', danger = false, title = 'Konfirmasi
       onClose: () => { if (!done) res(false); }
     });
     $('[data-ok]', m.el).onclick = () => { done = true; m.close(); res(true); };
+  });
+}
+
+function promptDialog(msg, { title = 'Masukkan nilai', type = 'text', okText = 'OK', value = '' } = {}) {
+  return new Promise(res => {
+    let done = false;
+    const m = openModal({
+      title, size: 'sm', body: `<p>${msg}</p><form onsubmit="return false"><input class="input" type="${type}" name="v" value="${esc(value)}" style="width:100%" autocomplete="off"></form>`,
+      footer: `<button class="btn" data-close>Batal</button><button class="btn primary confirm-ok" data-ok>${okText}</button>`,
+      onClose: () => { if (!done) res(null); }
+    });
+    const ok = () => { done = true; const v = $('[name=v]', m.el).value; m.close(); res(v); };
+    $('[data-ok]', m.el).onclick = ok;
+    $('form', m.el).addEventListener('submit', ok);
   });
 }
 
