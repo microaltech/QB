@@ -38,7 +38,7 @@ const REPORT_META = Object.fromEntries(REPORTS.flatMap(g => g.items.map(([k, t, 
 const ASOF_REPORTS = ['bs', 'ar_aging', 'ap_aging', 'open_inv', 'unpaid_bills', 'cust_bal', 'inv_val', 'tb'];
 
 function pageReports() {
-  const fav = JSON.parse(localStorage.getItem('bukukas.fav') || '["pl","bs","ar_aging"]');
+  const fav = lsGet('bukukas.fav', ['pl', 'bs', 'ar_aging']);
   return pageHead('Laporan') + `
     <h3 class="section-title">Favorit</h3>
     <div class="report-favs">${fav.filter(k => REPORT_META[k]).map(k => `<a class="card report-fav" href="#/report/${k}"><b>${REPORT_META[k].title}</b><span class="muted small">${REPORT_META[k].desc}</span></a>`).join('')}</div>

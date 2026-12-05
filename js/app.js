@@ -128,10 +128,10 @@ document.addEventListener('click', async e => {
     return;
   }
   if ((el = t.closest('[data-fav]'))) {
-    const fav = JSON.parse(localStorage.getItem('bukukas.fav') || '["pl","bs","ar_aging"]');
+    const fav = lsGet('bukukas.fav', ['pl', 'bs', 'ar_aging']);
     const k = el.dataset.fav, i = fav.indexOf(k);
     if (i >= 0) fav.splice(i, 1); else fav.push(k);
-    localStorage.setItem('bukukas.fav', JSON.stringify(fav)); refresh(); return;
+    lsSet('bukukas.fav', fav); refresh(); return;
   }
   if (t.closest('[data-rpt-csv]') && _lastReport) { download(`${_lastReport.key}-${todayISO()}.csv`, '﻿' + _lastReport.csv, 'text/csv'); return; }
   if (t.closest('#btn-menu')) { document.body.classList.toggle('nav-open'); return; }
