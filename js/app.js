@@ -37,6 +37,9 @@ route('/tax', p => pageTax(p), 'accounting');
 route('/reports', () => pageReports(), 'reports');
 route('/report/:key', (k, p) => pageReport(k, p), 'reports');
 route('/settings', () => { afterRender(bindSettings); return pageSettings(); }, 'settings');
+route('/users', () => pageUsers(), 'settings');
+route('/audit', p => pageAudit(p), 'settings');
+route('/profile', () => pageProfile(), 'settings');
 
 function buildChrome() {
   $('#nav').innerHTML = NAV.map(([k, href, label, ic]) => `<a href="${href}" data-nav="${k}">${icon(ic, 20)}<span>${label}</span></a>`).join('');
@@ -46,10 +49,20 @@ function buildChrome() {
 function updateChrome() {
   $('#company-name').textContent = DB.company.name;
   document.title = DB.company.name + ' · BukuKas';
+  const um = $('#user-menu');
+  if (isRemote() && API.user) {
+    const u = API.user;
+    const initials = u.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
+    um.innerHTML = `<div class="dropdown"><button class="avatar" data-dd title="${esc(u.name)}">${esc(initials)}</button>
+      <div class="dd-menu"><div class="dd-info"><b>${esc(u.name)}</b><span class="muted small">${esc(u.email)}</span><span class="pill role-${u.role}">${ROLE_LABEL[u.role]}</span></div>
+      <a href="#/profile">Profil saya</a>${can('admin') ? '<a href="#/users">Pengguna &amp; peran</a><a href="#/audit">Riwayat aktivitas</a>' : ''}<button data-logout>Keluar</button></div></div>`;
+    $('.side-foot').textContent = 'Tersinkron dengan server';
+  } else { um.innerHTML = ''; $('.side-foot').textContent = 'Mode lokal · data di browser ini'; }
 }
 
 function startNew(t, partyId) {
   $('#new-menu').classList.remove('open');
+  if (!can('write')) { toast('Peran Anda hanya dapat melihat data', 'err'); return; }
   const party = partyId || '';
   switch (t) {
     case 'customer': return openContactForm('customer');
@@ -124,7 +137,7 @@ document.addEventListener('click', async e => {
   if ((el = t.closest('[data-acct-edit]'))) { openAccountForm(el.dataset.acctEdit); return; }
   if ((el = t.closest('[data-acct-del]'))) {
     const a = getAcct(el.dataset.acctDel);
-    if (await confirmDialog(`Hapus akun "${esc(a.name)}"?`, { okText: 'Hapus', danger: true })) { DB.accounts = DB.accounts.filter(x => x.id !== a.id); saveDB(); toast('Akun dihapus'); refresh(); }
+    if (await confirmDialog(`Hapus akun "${esc(a.name)}"?`, { okText: 'Hapus', danger: true })) { try { await delRecord('accounts', a.id); toast('Akun dihapus'); } catch (e) { toast(errMsg(e), 'err'); } refresh(); }
     return;
   }
   if ((el = t.closest('[data-fav]'))) {
@@ -134,6 +147,9 @@ document.addEventListener('click', async e => {
     lsSet('bukukas.fav', fav); refresh(); return;
   }
   if (t.closest('[data-rpt-csv]') && _lastReport) { download(`${_lastReport.key}-${todayISO()}.csv`, '﻿' + _lastReport.csv, 'text/csv'); return; }
+  if (t.closest('[data-logout]')) { logout(); return; }
+  if (t.closest('[data-user-new]')) { openUserForm(null); return; }
+  if ((el = t.closest('[data-user-edit]'))) { const u = ($('[data-users]')?._users || []).find(x => x.id === el.dataset.userEdit); if (u) openUserForm(u); return; }
   if (t.closest('#btn-menu')) { document.body.classList.toggle('nav-open'); return; }
   if (t.closest('#scrim')) { document.body.classList.remove('nav-open'); return; }
 });
@@ -162,9 +178,21 @@ document.addEventListener('keydown', e => {
   if (e.key === '/' && !e.target.closest('input,textarea,select') && !$('#modals').children.length) { e.preventDefault(); $('#search').focus(); }
 });
 
-window.addEventListener('hashchange', render);
-window.addEventListener('storage', e => { if (e.key === STORE_KEY) { loadDB(); refresh(); } });
-loadDB();
-buildChrome();
-initTooltip();
-render();
+window.addEventListener('hashchange', () => { if (!document.body.classList.contains('auth-mode')) render(); });
+window.addEventListener('storage', e => { if (!isRemote() && e.key === STORE_KEY) { loadDB(); refresh(); } });
+
+(async function start() {
+  initTooltip();
+  API.mode = await detectMode();
+  if (!isRemote()) { loadDB(); buildChrome(); enterApp(); return; }
+  DB = emptyDB();
+  buildChrome();
+  try {
+    const me = await apiFetch('GET', '/me');
+    API.user = me.user;
+    await loadRemote();
+    enterApp();
+  } catch (e) {
+    showAuth(e.status === 401 ? '' : e.message);
+  }
+})();

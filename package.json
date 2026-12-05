@@ -1,0 +1,11 @@
+{
+  "name": "bukukas",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Aplikasi akuntansi online multi-pengguna (Bahasa Indonesia, Rupiah)",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/server.js",
+    "test": "node --disable-warning=ExperimentalWarning --test test/*.test.js"
+  }
+}

@@ -67,7 +67,7 @@ function confirmDialog(msg, { okText = 'Ya', danger = false, title = 'Konfirmasi
     let done = false;
     const m = openModal({
       title, size: 'sm', body: `<p>${msg}</p>`,
-      footer: `<button class="btn" data-close>Batal</button><button class="btn ${danger ? 'danger' : 'primary'}" data-ok>${okText}</button>`,
+      footer: `<button class="btn" data-close>Batal</button><button class="btn confirm-ok ${danger ? 'danger' : 'primary'}" data-ok>${okText}</button>`,
       onClose: () => { if (!done) res(false); }
     });
     $('[data-ok]', m.el).onclick = () => { done = true; m.close(); res(true); };

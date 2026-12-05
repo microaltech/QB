@@ -1,0 +1,212 @@
+'use strict';
+/* =========================================================
+   Lapisan penyimpanan: mode "remote" (server + login multi-pengguna)
+   atau "local" (localStorage, bila dibuka tanpa server)
+   ========================================================= */
+const API = { mode: 'local', user: null, company: null, rev: 0, epoch: 0, revs: new Map(), syncing: false, timer: null };
+const ROLE_LABEL = { admin: 'Admin', standard: 'Standar', viewer: 'Hanya lihat' };
+
+async function apiFetch(method, path, body) {
+  let r;
+  try {
+    r = await fetch('/api' + path, { method, credentials: 'same-origin', headers: body !== undefined ? { 'Content-Type': 'application/json' } : {}, body: body !== undefined ? JSON.stringify(body) : undefined });
+  } catch (e) { const err = new Error('Tidak dapat terhubung ke server'); err.status = 0; throw err; }
+  let j = null;
+  try { j = await r.json(); } catch (_) { /* bukan JSON */ }
+  if (!r.ok) { const err = new Error(j?.error || 'Kesalahan server (' + r.status + ')'); err.status = r.status; err.data = j; throw err; }
+  return j;
+}
+async function detectMode() {
+  if (location.protocol === 'file:') return 'local';
+  try {
+    const r = await fetch('/api/health', { credentials: 'same-origin' });
+    if (r.ok && (await r.json()).app === 'bukukas') return 'remote';
+  } catch (_) { /* tanpa server */ }
+  return 'local';
+}
+const isRemote = () => API.mode === 'remote';
+const can = action => {
+  if (!isRemote()) return true;
+  const r = API.user?.role;
+  if (action === 'admin') return r === 'admin';
+  if (action === 'write') return r === 'admin' || r === 'standard';
+  return true;
+};
+const recKey = (coll, id) => coll + ':' + id;
+
+/* ---------- Muat & sinkronisasi ---------- */
+async function loadRemote() {
+  const d = await apiFetch('GET', '/data');
+  const db = emptyDB();
+  db.company = Object.assign(db.company, d.company.settings, { name: d.company.name });
+  for (const k of Object.keys(d.collections)) db[k] = d.collections[k];
+  db.accounts.sort((x, y) => String(x.code).localeCompare(String(y.code)));
+  DB = db; _ledger = null;
+  API.company = d.company; API.rev = d.company.rev; API.epoch = d.company.epoch;
+  API.revs = new Map(Object.entries(d.revs));
+  // Perusahaan baru tanpa bagan akun: siapkan bagan akun standar
+  if (!DB.accounts.length && can('admin')) {
+    const fresh = freshCompany();
+    fresh.company.name = d.company.name;
+    await replaceAll(fresh, 'Menyiapkan bagan akun standar');
+  }
+}
+function applyCompany(c) {
+  API.company = c;
+  DB.company = Object.assign(emptyDB().company, c.settings, { name: c.name });
+}
+async function syncNow() {
+  if (!isRemote() || API.syncing || !API.user) return;
+  API.syncing = true;
+  try {
+    let more = true, changed = false;
+    while (more) {
+      const s = await apiFetch('GET', '/sync?since=' + API.rev);
+      if (s.company.epoch !== API.epoch) { await loadRemote(); changed = true; toast('Data perusahaan dimuat ulang (diganti oleh admin)'); break; }
+      const settingsChanged = JSON.stringify(s.company.settings) !== JSON.stringify(API.company.settings);
+      if (settingsChanged) { applyCompany(s.company); updateChrome(); changed = true; }
+      for (const ch of s.changes) {
+        if (ch.deleted) removeLocal(ch.coll, ch.id);
+        else upsertLocal(ch.coll, ch.data);
+        API.revs.set(recKey(ch.coll, ch.id), ch.rev);
+        changed = true;
+      }
+      more = s.changes.length >= 5000;
+      API.rev = more ? s.changes[s.changes.length - 1].rev : s.company.rev;
+    }
+    if (changed) { _ledger = null; refresh(); }
+  } catch (e) {
+    if (e.status === 401) showAuth('Sesi Anda berakhir. Silakan masuk lagi.');
+  } finally { API.syncing = false; }
+}
+function startSync() {
+  clearInterval(API.timer);
+  API.timer = setInterval(syncNow, 10000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+
+/* ---------- Operasi data (dipakai seluruh aplikasi) ---------- */
+function upsertLocal(coll, rec) {
+  const arr = DB[coll];
+  const i = arr.findIndex(x => x.id === rec.id);
+  if (i >= 0) arr[i] = rec; else arr.push(rec);
+  if (coll === 'accounts') arr.sort((x, y) => String(x.code).localeCompare(String(y.code)));
+  _ledger = null;
+}
+function removeLocal(coll, id) {
+  const i = DB[coll].findIndex(x => x.id === id);
+  if (i >= 0) DB[coll].splice(i, 1);
+  _ledger = null;
+}
+/* Simpan satu catatan; mengembalikan catatan final (nomor bisa disesuaikan server) */
+async function putRecord(coll, rec) {
+  if (isRemote()) {
+    try {
+      const r = await apiFetch('PUT', `/records/${coll}/${encodeURIComponent(rec.id)}`, { data: rec, baseRev: API.revs.get(recKey(coll, rec.id)) || 0 });
+      upsertLocal(coll, r.record);
+      API.revs.set(recKey(coll, rec.id), r.rev);
+      if (r.renumberedFrom) toast(`Nomor ${r.renumberedFrom} sudah dipakai; disimpan sebagai ${r.record.number}`);
+      return r.record;
+    } catch (e) { await onWriteError(e, coll, rec.id); throw e; }
+  }
+  upsertLocal(coll, rec); saveDB();
+  return rec;
+}
+async function delRecord(coll, id) {
+  if (isRemote()) {
+    try {
+      await apiFetch('DELETE', `/records/${coll}/${encodeURIComponent(id)}?baseRev=${API.revs.get(recKey(coll, id)) || 0}`);
+      removeLocal(coll, id); API.revs.delete(recKey(coll, id));
+      return;
+    } catch (e) { await onWriteError(e, coll, id); throw e; }
+  }
+  removeLocal(coll, id); saveDB();
+}
+async function saveCompanySettings() {
+  if (isRemote()) {
+    const r = await apiFetch('PUT', '/company', { settings: DB.company });
+    applyCompany(r.company);
+    return;
+  }
+  saveDB();
+}
+/* Ganti seluruh data (impor / data contoh / mulai baru) */
+async function replaceAll(newDB, reason) {
+  if (isRemote()) {
+    const collections = Object.fromEntries(Object.values(COLLECTION).concat(['accounts', 'customers', 'vendors', 'items']).map(k => [k, newDB[k] || []]));
+    await apiFetch('POST', '/company/import', { company: newDB.company, collections, reason });
+    await loadRemote();
+    return;
+  }
+  DB = Object.assign(emptyDB(), newDB); saveDB();
+}
+async function onWriteError(e, coll, id) {
+  if (e.status === 401) { showAuth('Sesi Anda berakhir. Silakan masuk lagi.'); return; }
+  if (e.status === 409 && e.data) {
+    if (e.data.record) { upsertLocal(coll, e.data.record); API.revs.set(recKey(coll, id), e.data.rev); }
+    else if (e.data.deleted) removeLocal(coll, id);
+    refresh();
+  }
+}
+function errMsg(e) { return e.status === 403 ? 'Anda tidak memiliki izin untuk tindakan ini' : e.message; }
+
+/* =========================================================
+   Layar masuk / daftar
+   ========================================================= */
+function showAuth(msg = '', mode = 'login') {
+  clearInterval(API.timer);
+  API.user = null;
+  $$('#modals .modal-wrap').forEach(w => w.remove());
+  document.body.classList.remove('modal-open');
+  document.body.classList.add('auth-mode');
+  const el = $('#auth');
+  const isReg = mode === 'register';
+  el.innerHTML = `<div class="auth-card">
+    <div class="auth-brand"><span class="logo">BK</span><span>BukuKas</span></div>
+    <h1>${isReg ? 'Daftarkan perusahaan Anda' : 'Masuk ke akun Anda'}</h1>
+    <p class="muted">${isReg ? 'Akun pertama otomatis menjadi Admin. Anda bisa mengundang tim setelahnya.' : 'Akuntansi online untuk usaha Anda.'}</p>
+    ${msg ? `<div class="auth-msg">${esc(msg)}</div>` : ''}
+    <form data-auth onsubmit="return false" class="stack-form">
+      ${isReg ? field('Nama perusahaan', '<input class="input" name="companyName" required autocomplete="organization">') + field('Nama Anda', '<input class="input" name="name" required autocomplete="name">') : ''}
+      ${field('Email', '<input class="input" type="email" name="email" required autocomplete="email">')}
+      ${field('Password', `<input class="input" type="password" name="password" required minlength="8" autocomplete="${isReg ? 'new-password' : 'current-password'}">`)}
+      ${isReg ? '<label class="check"><input type="checkbox" name="demo" checked> Isi dengan data contoh untuk mencoba</label>' : ''}
+      <div class="auth-err neg" data-err></div>
+      <button class="btn primary block" type="submit">${isReg ? 'Daftar &amp; masuk' : 'Masuk'}</button>
+    </form>
+    <p class="auth-switch">${isReg ? 'Sudah punya akun? <a href="#" data-auth-mode="login">Masuk</a>' : 'Belum punya akun? <a href="#" data-auth-mode="register">Daftarkan perusahaan</a>'}</p>
+  </div>`;
+  const f = $('form', el);
+  $('[data-auth-mode]', el).onclick = e => { e.preventDefault(); showAuth('', e.target.dataset.authMode); };
+  f.addEventListener('submit', async () => {
+    const d = formData(f), btn = $('button[type=submit]', f), err = $('[data-err]', f);
+    err.textContent = ''; btn.disabled = true;
+    try {
+      const r = await apiFetch('POST', isReg ? '/auth/register' : '/auth/login', d);
+      API.user = r.user;
+      await loadRemote();
+      if (isReg && d.demo) {
+        const demo = buildDemoData();
+        demo.company.name = d.companyName.trim(); demo.company.legalName = d.companyName.trim(); demo.company.email = d.email;
+        await replaceAll(demo, 'Memuat data contoh');
+      }
+      enterApp();
+      toast(isReg ? 'Selamat datang di BukuKas!' : `Selamat datang, ${r.user.name}`);
+    } catch (e) { err.textContent = e.message; }
+    finally { btn.disabled = false; }
+  });
+  setTimeout(() => $('input', f)?.focus(), 30);
+}
+function enterApp() {
+  document.body.classList.remove('auth-mode');
+  $('#auth').innerHTML = '';
+  document.body.classList.toggle('role-viewer', !can('write'));
+  updateChrome();
+  if (isRemote()) startSync();
+  render();
+}
+async function logout() {
+  try { await apiFetch('POST', '/auth/logout', {}); } catch (_) { /* abaikan */ }
+  DB = emptyDB(); _ledger = null; API.revs = new Map();
+  showAuth('Anda telah keluar.');
+}

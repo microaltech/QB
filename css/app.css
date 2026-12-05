@@ -319,3 +319,38 @@ body.modal-open { overflow: hidden; }
   .print-doc { padding: 0; }
   a { color: inherit; }
 }
+
+/* ---------- Login & multi-pengguna ---------- */
+#auth { display: none; }
+body.auth-mode #auth { display: grid; place-items: center; position: fixed; inset: 0; z-index: 150; padding: 20px; overflow: auto;
+  background: linear-gradient(135deg, #1f2a36 0%, #0e3b2a 100%); }
+body.auth-mode #sidebar, body.auth-mode #shell { visibility: hidden; }
+.auth-card { width: 100%; max-width: 420px; background: #fff; border-radius: 14px; padding: 32px; box-shadow: 0 24px 60px rgba(0,0,0,.35); }
+.auth-brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 20px; margin-bottom: 22px; }
+.auth-brand .logo { color: #fff; }
+.auth-card h1 { font-size: 22px; margin-bottom: 6px; }
+.auth-card > .muted { margin: 0 0 18px; }
+.auth-msg { background: #eef6ff; color: #1b4d8c; padding: 10px 12px; border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
+.auth-err:empty { display: none; }
+.auth-switch { text-align: center; margin: 18px 0 0; font-size: 13px; }
+.stack-form { display: flex; flex-direction: column; gap: 14px; }
+.btn.block { width: 100%; justify-content: center; height: 42px; }
+.btn:disabled { opacity: .6; cursor: progress; }
+fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
+#user-menu .dd-menu { min-width: 240px; }
+.avatar { width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--brand); color: #fff; font-weight: 700; font-size: 13px; cursor: pointer; }
+.dd-info { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px 10px; border-bottom: 1px solid var(--border-soft); margin-bottom: 4px; }
+.dd-info .pill { align-self: flex-start; margin-top: 4px; }
+.dd-menu a { display: block; padding: 9px 12px; border-radius: 6px; color: var(--text); text-decoration: none; }
+.dd-menu a:hover { background: var(--bg); }
+.role-admin { background: #e8e3fc; color: #4b2fb5; }
+.role-standard { background: #e3effc; color: #1b5aa6; }
+.role-viewer { background: #eef0f3; color: #4b5563; }
+.act-create { background: #e3f4ea; color: #146c3d; } .act-update { background: #e3effc; color: #1b5aa6; } .act-delete { background: #fde8e8; color: #b42318; }
+.role-legend { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 14px; }
+.role-legend .card { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px 16px; }
+/* Peran "hanya lihat": sembunyikan tombol yang mengubah data */
+body.role-viewer #btn-new, body.role-viewer [data-new], body.role-viewer .dropdown:has(> [data-dd] + .dd-menu [data-new]),
+body.role-viewer .modal-foot .foot-right, body.role-viewer [data-act="delete"], body.role-viewer [data-receive], body.role-viewer [data-paybill],
+body.role-viewer [data-acct-new], body.role-viewer [data-acct-edit], body.role-viewer [data-acct-del], body.role-viewer button[data-contact],
+body.role-viewer button[data-item], body.role-viewer .modal-foot [data-ok]:not(.confirm-ok), body.role-viewer .line-actions { display: none !important; }
