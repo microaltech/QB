@@ -2,16 +2,18 @@
 /* =========================================================
    Pengeluaran & Pemasok
    ========================================================= */
-const EXP_TABS = [['#/expenses', 'Pengeluaran'], ['#/vendors', 'Pemasok']];
-const EXP_TYPES = ['expense', 'bill', 'billPayment'];
+const EXP_TABS = [['#/expenses', 'Pengeluaran'], ['#/purchase-orders', 'Pesanan Pembelian'], ['#/vendors', 'Pemasok']];
+const EXP_TYPES = ['expense', 'bill', 'billPayment', 'vendorCredit'];
+const EXP_NEW = [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['purchaseOrder', 'Pesanan pembelian'], ['vendorCredit', 'Kredit pemasok']];
+const PO_FILTERS = { '': 'Semua status', open: 'Terbuka', closed: 'Ditutup / ditagih' };
 function pageExpenses(params) {
   const rows = filterTxns(params, EXP_TYPES);
   const T = todayISO();
   const st = DB.bills.map(b => docStatus('bill', b));
-  const overdue = sum(st.filter(s => s.key === 'overdue'), s => s.bal);
-  const open = sum(st.filter(s => ['open', 'partial'].includes(s.key)), s => s.bal);
-  const paid30 = sum(DB.billPayments.filter(p => p.date >= addDays(T, -29)), p => sum(p.applied, a => a.amount));
-  return pageHead('Pengeluaran', newMenuButton([['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan']], 'Transaksi baru')) +
+  const overdue = sum(st.filter(s => s.key === 'overdue'), s => s.bal * s.rate);
+  const open = sum(st.filter(s => ['open', 'partial'].includes(s.key)), s => s.bal * s.rate);
+  const paid30 = sum(DB.billPayments.filter(p => p.date >= addDays(T, -29)), p => paymentAmount(p) * fx(p));
+  return pageHead('Pengeluaran', newMenuButton(EXP_NEW, 'Transaksi baru')) +
     tabs(EXP_TABS, '#/expenses') +
     `<div class="card moneystrip">
       <div class="ms-group"><div class="ms-cap"><b>${money(overdue + open)}</b> Tagihan belum dibayar</div>
@@ -23,4 +25,14 @@ function pageExpenses(params) {
 }
 function pageVendors(params) {
   return pageHead('Pemasok', `<button class="btn primary" data-contact="vendor">${icon('plus', 16)} Pemasok baru</button>`) + tabs(EXP_TABS, '#/vendors') + contactList('vendor', params);
+}
+
+function pagePurchaseOrders(params) {
+  const P = Object.assign({ p: 'all' }, params);
+  const rows = filterTxns(P, ['purchaseOrder']);
+  const open = DB.purchaseOrders.filter(p => p.status !== 'closed');
+  return pageHead('Pesanan Pembelian', `<button class="btn primary" data-new="purchaseOrder">${icon('plus', 16)} Buat PO</button>`) + tabs(EXP_TABS, '#/purchase-orders') +
+    `<div class="stat-row"><a class="card stat" href="#/purchase-orders?status=open"><span class="muted">PO terbuka (${open.length})</span><b>${money(sum(open, p => purchaseTotals(p).total * fx(p)))}</b></a>
+     <a class="card stat" href="#/report/open_po"><span class="muted">Laporan</span><b>PO terbuka →</b></a></div>` +
+    listFilters(P, ['purchaseOrder'], { statusMap: PO_FILTERS }) + txnTable(rows, { party: 'Pemasok' });
 }

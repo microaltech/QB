@@ -4,9 +4,11 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', 'invoices', 'salesReceipts', 'payments', 'bills', 'billPayments', 'expenses', 'deposits', 'transfers', 'journals', 'reconciliations', 'bankLines', 'bankRules'];
+const COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', 'invoices', 'salesReceipts', 'payments', 'creditMemos', 'estimates', 'bills', 'billPayments', 'vendorCredits', 'purchaseOrders', 'expenses', 'deposits', 'transfers', 'journals', 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes'];
 /* Koleksi yang nomornya harus unik dalam satu perusahaan (tagihan memakai nomor dari pemasok) */
-const UNIQUE_NUMBER = new Set(['invoices', 'salesReceipts', 'payments', 'billPayments', 'expenses', 'deposits', 'transfers', 'journals']);
+const UNIQUE_NUMBER = new Set(['invoices', 'salesReceipts', 'payments', 'creditMemos', 'estimates', 'billPayments', 'vendorCredits', 'purchaseOrders', 'expenses', 'deposits', 'transfers', 'journals']);
+/* Koleksi transaksi yang memengaruhi buku besar (dikunci oleh tutup buku) */
+const POSTING = new Set(['invoices', 'salesReceipts', 'payments', 'creditMemos', 'bills', 'billPayments', 'vendorCredits', 'expenses', 'deposits', 'transfers', 'journals']);
 
 function open(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -41,7 +43,36 @@ function open(file) {
       user_id TEXT, user_name TEXT, at TEXT NOT NULL, action TEXT NOT NULL, coll TEXT, rec_id TEXT, summary TEXT
     );
     CREATE INDEX IF NOT EXISTS audit_company ON audit(company_id, id);
+    CREATE TABLE IF NOT EXISTS files (
+      id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL,
+      created_at TEXT NOT NULL, created_by TEXT
+    );
+    CREATE TABLE IF NOT EXISTS company_kv (
+      company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE, k TEXT NOT NULL, v TEXT NOT NULL,
+      PRIMARY KEY (company_id, k)
+    );
+    CREATE TABLE IF NOT EXISTS share_links (
+      token TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      coll TEXT NOT NULL, rec_id TEXT NOT NULL, created_at TEXT NOT NULL, created_by TEXT, views INTEGER NOT NULL DEFAULT 0, last_view TEXT
+    );
+    CREATE INDEX IF NOT EXISTS share_rec ON share_links(company_id, coll, rec_id);
+    CREATE TABLE IF NOT EXISTS email_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      at TEXT NOT NULL, user_name TEXT, kind TEXT NOT NULL, coll TEXT, doc_id TEXT, tag TEXT,
+      to_addr TEXT NOT NULL, subject TEXT, status TEXT NOT NULL, error TEXT
+    );
+    CREATE INDEX IF NOT EXISTS email_log_doc ON email_log(company_id, doc_id);
+    CREATE TABLE IF NOT EXISTS snapshots (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL, created_by TEXT, kind TEXT NOT NULL, note TEXT, rev INTEGER NOT NULL,
+      records INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS snapshots_company ON snapshots(company_id, id);
   `);
+  // Migrasi kolom baru
+  const cols = db.prepare('PRAGMA table_info(companies)').all().map(c => c.name);
+  if (!cols.includes('close_hash')) db.exec('ALTER TABLE companies ADD COLUMN close_hash TEXT');
   return db;
 }
 
@@ -52,4 +83,4 @@ function tx(db, fn) {
   catch (e) { try { db.exec('ROLLBACK'); } catch (_) { /* abaikan */ } throw e; }
 }
 
-module.exports = { open, tx, COLLECTIONS, UNIQUE_NUMBER };
+module.exports = { open, tx, COLLECTIONS, UNIQUE_NUMBER, POSTING };

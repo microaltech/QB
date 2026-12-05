@@ -10,12 +10,12 @@ function pageDashboard(params) {
   const pl = plSummary(from, to);
   const T = todayISO();
   const invs = DB.invoices.map(i => docStatus('invoice', i));
-  const overdue = sum(invs.filter(s => s.key === 'overdue'), s => s.bal);
-  const openAmt = sum(invs.filter(s => ['open', 'partial'].includes(s.key)), s => s.bal);
-  const paid30 = sum(DB.payments.filter(p => p.date >= addDays(T, -29) && p.date <= T), p => sum(p.applied, a => a.amount));
+  const overdue = sum(invs.filter(s => s.key === 'overdue'), s => s.bal * s.rate);
+  const openAmt = sum(invs.filter(s => ['open', 'partial'].includes(s.key)), s => s.bal * s.rate);
+  const paid30 = sum(DB.payments.filter(p => p.date >= addDays(T, -29) && p.date <= T), p => paymentAmount(p) * fx(p));
   const bills = DB.bills.map(b => docStatus('bill', b));
-  const bOver = sum(bills.filter(s => s.key === 'overdue'), s => s.bal);
-  const bOpen = sum(bills.filter(s => ['open', 'partial'].includes(s.key)), s => s.bal);
+  const bOver = sum(bills.filter(s => s.key === 'overdue'), s => s.bal * s.rate);
+  const bOpen = sum(bills.filter(s => ['open', 'partial'].includes(s.key)), s => s.bal * s.rate);
   const banks = DB.accounts.filter(a => isPayAcct(a) && a.active !== false);
   const totalExp = pl.cogs + pl.expense + pl.oe;
   const greet = (() => { const h = new Date().getHours(); return h < 11 ? 'Selamat pagi' : h < 15 ? 'Selamat siang' : h < 19 ? 'Selamat sore' : 'Selamat malam'; })();
@@ -47,6 +47,7 @@ function pageDashboard(params) {
     <button class="qbtn" data-new="customer">${icon('people')}<span>Tambah pelanggan</span></button>
     <a class="qbtn" href="#/reports">${icon('chart')}<span>Lihat laporan</span></a>
   </div>
+  ${todoCard()}
   <div class="dash-grid">
     <section class="card">
       <div class="card-head"><h3>Laba &amp; Rugi</h3><span class="muted">${PERIODS[period]}</span></div>
@@ -104,6 +105,25 @@ function pageDashboard(params) {
       ], recent)}
     </section>
   </div>`;
+}
+/* Hal-hal yang perlu ditindaklanjuti */
+function todoCard() {
+  const T = todayISO(), items = [];
+  for (const r of recurringDueReminders()) items.push(`${icon('repeat', 16)} <span>Transaksi berulang <b>${esc(r.name)}</b> jatuh tempo ${fmtDate(r.nextDate)}</span><button class="btn sm" data-recur-run="${r.id}">Buat sekarang</button>`);
+  const expiring = DB.estimates.filter(e => (e.status || 'pending') === 'pending' && e.expiryDate && e.expiryDate >= T && e.expiryDate <= addDays(T, 3));
+  if (expiring.length) items.push(`${icon('sales', 16)} <span><b>${expiring.length} penawaran</b> akan kedaluwarsa dalam 3 hari</span><a class="btn sm" href="#/estimates?status=est-pending">Lihat</a>`);
+  const accepted = DB.estimates.filter(e => e.status === 'accepted');
+  if (accepted.length) items.push(`${icon('sales', 16)} <span><b>${accepted.length} penawaran diterima</b> belum dijadikan faktur</span><a class="btn sm" href="#/estimates?status=est-accepted">Lihat</a>`);
+  const latePO = DB.purchaseOrders.filter(p => p.status !== 'closed' && p.dueDate && p.dueDate < T);
+  if (latePO.length) items.push(`${icon('box', 16)} <span><b>${latePO.length} pesanan pembelian</b> melewati tanggal kirim</span><a class="btn sm" href="#/purchase-orders?status=open">Lihat</a>`);
+  const dep = DB.assets.length ? depreciationOps(ym(addMonths(T, -1))).length : 0;
+  if (dep) items.push(`${icon('book', 16)} <span>Penyusutan <b>${dep} bulan</b> belum dijurnal</span><button class="btn sm" data-dep-run>Catat</button>`);
+  const rem = nsfpRemaining();
+  if (rem != null && rem <= 10) items.push(`${icon('tax', 16)} <span>Sisa jatah NSFP tinggal <b>${rem}</b> nomor</span><a class="btn sm" href="#/settings">Atur</a>`);
+  const pphDue = Object.keys(PPH_TYPES).map(k => sysAcct(k)).filter(a => a && acctBalance(a.id) > 0);
+  if (pphDue.length && +T.slice(8) >= 5 && +T.slice(8) <= 15) items.push(`${icon('tax', 16)} <span>Ada utang PPh dipotong (${pphDue.map(a => esc(a.name.replace('Utang ', ''))).join(', ')}) — setor paling lambat tanggal 15</span><a class="btn sm" href="#/tax?view=pph">Lihat</a>`);
+  if (!items.length || !can('write')) return '';
+  return `<section class="card todo"><div class="card-head"><h3>Perlu tindakan</h3></div><ul>${items.map(x => `<li>${x}</li>`).join('')}</ul></section>`;
 }
 function hbar(label, v, max, color) {
   const w = max > 0 ? Math.max(0, v / max * 100) : 0;

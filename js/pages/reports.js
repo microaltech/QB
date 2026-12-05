@@ -8,6 +8,9 @@ const REPORTS = [
     ['pl_month', 'Laba Rugi per Bulan', 'Laba rugi dengan kolom per bulan.'],
     ['bs', 'Neraca', 'Aset, liabilitas, dan ekuitas pada tanggal tertentu.'],
     ['cf', 'Arus Kas', 'Ringkasan arus kas operasi, investasi, dan pendanaan.'],
+    ['budget', 'Anggaran vs Realisasi', 'Perbandingan anggaran dengan laba rugi aktual per akun.'],
+    ['pl_proj', 'Laba Rugi per Proyek', 'Laba rugi dengan kolom per proyek.'],
+    ['pl_loc', 'Laba Rugi per Lokasi', 'Laba rugi dengan kolom per lokasi/cabang.'],
   ] },
   { group: 'Siapa yang berutang kepada Anda', items: [
     ['ar_aging', 'Umur Piutang', 'Saldo faktur belum dibayar berdasarkan umur.'],
@@ -18,10 +21,17 @@ const REPORTS = [
     ['sales_cust', 'Penjualan per Pelanggan', 'Total penjualan untuk setiap pelanggan.'],
     ['sales_item', 'Penjualan per Produk/Layanan', 'Kuantitas dan nilai penjualan per item.'],
     ['inv_val', 'Nilai Persediaan', 'Jumlah stok dan nilai persediaan.'],
+    ['est_list', 'Daftar Penawaran', 'Penawaran beserta statusnya.'],
   ] },
   { group: 'Yang Anda utang', items: [
     ['ap_aging', 'Umur Utang', 'Saldo tagihan belum dibayar berdasarkan umur.'],
     ['unpaid_bills', 'Tagihan Belum Dibayar', 'Semua tagihan pemasok yang belum lunas.'],
+    ['open_po', 'Pesanan Pembelian Terbuka', 'PO yang belum ditagih/ditutup.'],
+  ] },
+  { group: 'Pajak', items: [
+    ['tax_ppn', 'Rekap PPN', 'PPN keluaran, masukan, dan kurang/lebih bayar per masa.'],
+    ['tax_pph', 'Rekap PPh Dipotong', 'PPh 21/23/4(2) yang dipotong dan disetor per masa.'],
+    ['fp_list', 'Daftar Faktur Pajak', 'Faktur kena PPN beserta NSFP, DPP, dan PPN.'],
   ] },
   { group: 'Beban', items: [
     ['exp_vendor', 'Beban per Pemasok', 'Total pengeluaran dan tagihan per pemasok.'],
@@ -32,10 +42,11 @@ const REPORTS = [
     ['gl', 'Buku Besar', 'Semua transaksi per akun dengan saldo berjalan.'],
     ['journal', 'Jurnal', 'Setiap transaksi dengan rincian debit dan kredit.'],
     ['txn_list', 'Daftar Transaksi', 'Semua transaksi dalam periode.'],
+    ['asset_reg', 'Daftar Aset Tetap', 'Harga perolehan, akumulasi penyusutan, dan nilai buku.'],
   ] },
 ];
 const REPORT_META = Object.fromEntries(REPORTS.flatMap(g => g.items.map(([k, t, d]) => [k, { title: t, desc: d }])));
-const ASOF_REPORTS = ['bs', 'ar_aging', 'ap_aging', 'open_inv', 'unpaid_bills', 'cust_bal', 'inv_val', 'tb'];
+const ASOF_REPORTS = ['bs', 'ar_aging', 'ap_aging', 'open_inv', 'unpaid_bills', 'cust_bal', 'inv_val', 'tb', 'open_po', 'asset_reg'];
 
 function pageReports() {
   const fav = lsGet('bukukas.fav', ['pl', 'bs', 'ar_aging']);
@@ -58,7 +69,7 @@ function gridTable(cols, rows, foot) {
 function gridCSV(cols, rows) { return toCSV([cols.map(c => c.h), ...rows.map(r => cols.map(c => (c.csv ? c.csv(r) : String(c.f(r)).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&'))))]); }
 
 function plRows(ranges) {
-  const maps = ranges.map(r => balancesMap(r.from, r.to));
+  const maps = ranges.map(r => balancesMap(r.from, r.to, r.pred));
   const rows = [];
   const tot = (types) => maps.map(m => DB.accounts.filter(a => types.includes(a.type)).reduce((s, a) => s + m[a.id], 0));
   const section = (title, types, totalLabel) => {
@@ -151,7 +162,7 @@ function agingData(kind, asOf) {
   const by = {};
   for (const d of docs) {
     if (d.date > asOf) continue;
-    const bal = isAR ? invoiceBalance(d) : billBalance(d);
+    const bal = round2((isAR ? invoiceBalance(d) : billBalance(d)) * fx(d));
     if (bal <= 0.004) continue;
     const pid = isAR ? d.customerId : d.vendorId;
     const r = by[pid] || (by[pid] = { id: pid, name: partyName(isAR ? 'customer' : 'vendor', pid), b: [0, 0, 0, 0, 0], total: 0 });
@@ -195,7 +206,7 @@ function buildReport(key, params) {
     }
     case 'open_inv': case 'unpaid_bills': {
       const isAR = key === 'open_inv';
-      const docs = (isAR ? DB.invoices : DB.bills).filter(d => d.date <= asOf).map(d => ({ d, s: docStatus(isAR ? 'invoice' : 'bill', d) })).filter(x => x.s.bal > 0).sort((a, b) => a.d.dueDate.localeCompare(b.d.dueDate));
+      const docs = (isAR ? DB.invoices : DB.bills).filter(d => d.date <= asOf).map(d => { const st = docStatus(isAR ? 'invoice' : 'bill', d); return { d, s: Object.assign({}, st, { total: st.total * st.rate, bal: st.bal * st.rate }) }; }).filter(x => x.s.bal > 0).sort((a, b) => a.d.dueDate.localeCompare(b.d.dueDate));
       const cols = [{ h: 'Tanggal', f: x => fmtDate(x.d.date) }, { h: 'No.', f: x => link(isAR ? 'invoice' : 'bill', x.d.id, x.d.number || '—') }, { h: isAR ? 'Pelanggan' : 'Pemasok', f: x => esc(partyName(isAR ? 'customer' : 'vendor', isAR ? x.d.customerId : x.d.vendorId)) },
         { h: 'Jatuh tempo', f: x => fmtDate(x.d.dueDate) }, { h: 'Hari terlambat', cls: 'num', f: x => Math.max(0, daysBetween(x.d.dueDate, asOf)) || '' }, { h: 'Jumlah', cls: 'num', f: x => money(x.s.total, false) }, { h: 'Saldo terbuka', cls: 'num', f: x => money(x.s.bal, false) }];
       r.html = gridTable(cols, docs, `<tr><td colspan="5">TOTAL (${docs.length})</td><td class="num">${money(sum(docs, x => x.s.total), false)}</td><td class="num">${money(sum(docs, x => x.s.bal), false)}</td></tr>`);
@@ -210,8 +221,13 @@ function buildReport(key, params) {
       const by = {};
       for (const d of [...DB.invoices, ...DB.salesReceipts]) {
         if (d.date < range.from || d.date > range.to) continue;
-        const t = salesTotals(d); const x = by[d.customerId] || (by[d.customerId] = { id: d.customerId, n: 0, net: 0, tax: 0 });
-        x.n++; x.net += t.subtotal - t.discount; x.tax += t.tax;
+        const t = salesTotals(d), r = fx(d); const x = by[d.customerId] || (by[d.customerId] = { id: d.customerId, n: 0, net: 0, tax: 0 });
+        x.n++; x.net += t.dpp * r; x.tax += t.tax * r;
+      }
+      for (const d of DB.creditMemos) {
+        if (d.date < range.from || d.date > range.to) continue;
+        const t = salesTotals(d), r = fx(d); const x = by[d.customerId] || (by[d.customerId] = { id: d.customerId, n: 0, net: 0, tax: 0 });
+        x.net -= t.dpp * r; x.tax -= t.tax * r;
       }
       const data = Object.values(by).sort((a, b) => b.net - a.net);
       const cols = [{ h: 'Pelanggan', f: x => `<a href="#/customer/${x.id}">${esc(partyName('customer', x.id))}</a>` }, { h: 'Jml transaksi', cls: 'num', f: x => x.n }, { h: 'Penjualan neto', cls: 'num', f: x => money(x.net, false) }, { h: 'Pajak', cls: 'num', f: x => money(x.tax, false) }, { h: 'Total', cls: 'num', f: x => money(x.net + x.tax, false) }];
@@ -222,7 +238,11 @@ function buildReport(key, params) {
       const by = {};
       for (const d of [...DB.invoices, ...DB.salesReceipts]) {
         if (d.date < range.from || d.date > range.to) continue;
-        for (const l of d.lines) { const k = l.itemId || '_'; const x = by[k] || (by[k] = { id: k, qty: 0, amt: 0 }); x.qty += num(l.qty); x.amt += num(l.qty) * num(l.rate); }
+        for (const l of d.lines) { const k = l.itemId || '_'; const x = by[k] || (by[k] = { id: k, qty: 0, amt: 0 }); x.qty += num(l.qty); x.amt += num(l.qty) * num(l.rate) * fx(d); }
+      }
+      for (const d of DB.creditMemos) {
+        if (d.date < range.from || d.date > range.to) continue;
+        for (const l of d.lines) { const k = l.itemId || '_'; const x = by[k] || (by[k] = { id: k, qty: 0, amt: 0 }); x.qty -= num(l.qty); x.amt -= num(l.qty) * num(l.rate) * fx(d); }
       }
       const data = Object.values(by).sort((a, b) => b.amt - a.amt);
       const totAmt = sum(data, x => x.amt);
@@ -239,7 +259,7 @@ function buildReport(key, params) {
       const by = {};
       for (const d of [...DB.bills.map(b => ({ ...b, payeeId: b.vendorId })), ...DB.expenses]) {
         if (d.date < range.from || d.date > range.to) continue;
-        const k = d.payeeId || '_'; by[k] = (by[k] || 0) + purchaseTotal(d);
+        const k = d.payeeId || '_'; by[k] = (by[k] || 0) + purchaseTotals(d).subtotal * fx(d);
       }
       const data = Object.entries(by).map(([id, v]) => ({ id, v })).sort((a, b) => b.v - a.v);
       const cols = [{ h: 'Pemasok / Penerima', f: x => x.id === '_' ? '(Tanpa nama)' : esc(partyName(null, x.id)) }, { h: 'Total', cls: 'num', f: x => money(x.v, false) }];
@@ -291,6 +311,77 @@ function buildReport(key, params) {
       const data = allTxns().filter(t => t.date >= range.from && t.date <= range.to);
       const cols = [{ h: 'Tanggal', f: t => fmtDate(t.date) }, { h: 'Jenis', f: t => link(t.type, t.id, TXN_TYPES[t.type].label) }, { h: 'No.', f: t => esc(t.num || '') }, { h: 'Nama', f: t => esc(t.party) }, { h: 'Memo', f: t => esc(t.memo || '') }, { h: 'Jumlah', cls: 'num', f: t => money(t.total, false) }];
       r.html = gridTable(cols, data); r.csv = gridCSV(cols, data); break;
+    }
+    case 'pl_proj': case 'pl_loc': {
+      const kind = key === 'pl_proj' ? 'project' : 'location', fld = kind === 'project' ? 'proj' : 'loc';
+      const cls = DB.classes.filter(c => c.kind === kind);
+      const cols = [...cls.map(c => ({ label: c.name, pred: p => p[fld] === c.id })), { label: 'Tanpa ' + CLASS_KINDS[kind].toLowerCase(), pred: p => !p[fld] }];
+      const rows = plRows(cols.map(c => ({ from: range.from, to: range.to, pred: c.pred })));
+      const totals = plRows([range]);
+      rows.forEach((row, i) => row.v && row.v.push(totals[i]?.v?.[0]));
+      const heads = [...cols.map(c => esc(c.label)), 'Total'];
+      r.html = (cls.length ? '' : `<p class="muted">Belum ada ${CLASS_KINDS[kind].toLowerCase()}. <a href="#/classes">Tambahkan</a> lalu tandai transaksi.</p>`) + `<div class="rpt-scroll">${rptTable(heads, rows)}</div>`; r.csv = rptCSV(heads, rows); break;
+    }
+    case 'budget': {
+      const b = byId('budgets', params.b) || DB.budgets.slice().sort((x, y) => y.fyStart.localeCompare(x.fyStart))[0];
+      if (!b) { r.html = `<div class="empty">Belum ada anggaran. <a href="#/budgets">Buat anggaran</a></div>`; break; }
+      if (!params.p) { range.from = b.fyStart; range.to = monthEnd(addMonths(b.fyStart, 11)); r.sub = `${fmtDateLong(range.from)} – ${fmtDateLong(range.to)}`; }
+      const act = balancesMap(range.from, range.to);
+      const months = budgetMonths(b);
+      const bud = a => sum((b.amounts?.[a.id] || []).filter((_, i) => months[i] >= monthStart(range.from) && months[i] <= range.to), v => v);
+      const rows = []; const tot = { inc: [0, 0], exp: [0, 0] };
+      for (const [lbl, types, k] of [['Pendapatan', ['income', 'oi'], 'inc'], ['Beban', ['cogs', 'expense', 'oe'], 'exp']]) {
+        rows.push({ label: lbl, kind: 'section' });
+        for (const a of DB.accounts.filter(a => types.includes(a.type))) {
+          const bv = bud(a), av = act[a.id];
+          if (!bv && Math.abs(av) < 0.005) continue;
+          tot[k][0] += bv; tot[k][1] += av;
+          const diff = k === 'inc' ? av - bv : bv - av;
+          rows.push({ label: a.name, indent: 1, href: `#/account/${a.id}?p=custom&from=${range.from}&to=${range.to}`, v: [bv, av, `<span class="${diff < 0 ? 'neg' : 'pos'}">${money(diff, false)}</span>`, bv ? Math.round(av / bv * 100) + '%' : '—'] });
+        }
+        const d = k === 'inc' ? tot[k][1] - tot[k][0] : tot[k][0] - tot[k][1];
+        rows.push({ label: 'Total ' + lbl.toLowerCase(), kind: 'sub', v: [tot[k][0], tot[k][1], `<span class="${d < 0 ? 'neg' : 'pos'}">${money(d, false)}</span>`, tot[k][0] ? Math.round(tot[k][1] / tot[k][0] * 100) + '%' : '—'] });
+      }
+      const nb = tot.inc[0] - tot.exp[0], na = tot.inc[1] - tot.exp[1];
+      rows.push({ label: 'LABA BERSIH', kind: 'grand', v: [nb, na, `<span class="${na - nb < 0 ? 'neg' : 'pos'}">${money(na - nb, false)}</span>`, nb ? Math.round(na / nb * 100) + '%' : '—'] });
+      const sel = DB.budgets.length > 1 ? `<div class="no-print filters"><select class="input" onchange="setQuery({ b: this.value })">${DB.budgets.map(x => `<option value="${x.id}" ${x.id === b.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>` : '';
+      const cols = ['Anggaran', 'Realisasi', 'Selisih (+ = baik)', '% anggaran'];
+      r.html = sel + `<p class="muted small">${esc(b.name)}</p>` + rptTable(cols, rows); r.csv = rptCSV(cols, rows); break;
+    }
+    case 'open_po': {
+      const docs = DB.purchaseOrders.filter(d => d.status !== 'closed' && d.date <= asOf).sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+      const cols = [{ h: 'Tanggal', f: d => fmtDate(d.date) }, { h: 'No. PO', f: d => link('purchaseOrder', d.id, d.number) }, { h: 'Pemasok', f: d => esc(partyName('vendor', d.vendorId)) }, { h: 'Kirim paling lambat', f: d => `${fmtDate(d.dueDate)}${d.dueDate < T ? ' <span class="neg">(terlambat)</span>' : ''}` }, { h: 'Total', cls: 'num', f: d => money(purchaseTotals(d).total * fx(d), false) }];
+      r.html = gridTable(cols, docs, `<tr><td colspan="4">TOTAL (${docs.length})</td><td class="num">${money(sum(docs, d => purchaseTotals(d).total * fx(d)), false)}</td></tr>`); r.csv = gridCSV(cols, docs); break;
+    }
+    case 'est_list': {
+      const docs = DB.estimates.filter(d => d.date >= range.from && d.date <= range.to).map(d => ({ d, s: docStatus('estimate', d) })).sort((a, b) => b.d.date.localeCompare(a.d.date));
+      const cols = [{ h: 'Tanggal', f: x => fmtDate(x.d.date) }, { h: 'No.', f: x => link('estimate', x.d.id, x.d.number) }, { h: 'Pelanggan', f: x => esc(partyName('customer', x.d.customerId)) }, { h: 'Berlaku sampai', f: x => fmtDate(x.d.expiryDate) }, { h: 'Status', f: x => x.s.label, csv: x => x.s.label }, { h: 'Total', cls: 'num', f: x => money(x.s.total * x.s.rate, false) }];
+      const won = docs.filter(x => ['est-accepted', 'est-invoiced'].includes(x.s.key));
+      r.html = gridTable(cols, docs, `<tr><td colspan="5">TOTAL (${docs.length}) · tingkat diterima ${docs.length ? Math.round(won.length / docs.length * 100) : 0}%</td><td class="num">${money(sum(docs, x => x.s.total * x.s.rate), false)}</td></tr>`); r.csv = gridCSV(cols, docs); break;
+    }
+    case 'tax_ppn': {
+      const year = +range.to.slice(0, 4);
+      const data = ppnByMonth(year).filter(x => x.e >= range.from && x.s <= range.to);
+      const cols = [{ h: 'Masa', f: x => x.label }, ...[['dppOut', 'DPP keluaran'], ['out', 'PPN keluaran'], ['dppIn', 'DPP masukan'], ['inp', 'PPN masukan'], ['net', 'Kurang (lebih) bayar'], ['paid', 'Disetor/kompensasi']].map(([k, h]) => ({ h, cls: 'num', f: x => money(x[k], false), csv: x => round2(x[k]) }))];
+      r.html = gridTable(cols, data, `<tr><td>TOTAL</td>${['dppOut', 'out', 'dppIn', 'inp', 'net', 'paid'].map(k => `<td class="num">${money(sum(data, x => x[k]), false)}</td>`).join('')}</tr>`); r.csv = gridCSV(cols, data); break;
+    }
+    case 'tax_pph': {
+      const year = +range.to.slice(0, 4);
+      const data = pphByMonth(year).filter(x => x.e >= range.from && x.s <= range.to);
+      const keys = Object.keys(PPH_TYPES);
+      const cols = [{ h: 'Masa', f: x => x.label }, ...keys.flatMap(k => [{ h: PPH_TYPES[k].label + ' dipotong', cls: 'num', f: x => money(x[k], false), csv: x => round2(x[k]) }, { h: PPH_TYPES[k].label + ' disetor', cls: 'num', f: x => money(x[k + '_paid'], false), csv: x => round2(x[k + '_paid']) }]), { h: 'Dipotong pelanggan', cls: 'num', f: x => money(x.prepaid, false), csv: x => round2(x.prepaid) }];
+      r.html = gridTable(cols, data); r.csv = gridCSV(cols, data); break;
+    }
+    case 'fp_list': {
+      const data = fakturPajakRows(range.from, range.to);
+      const cols = [{ h: 'Tanggal', f: x => fmtDate(x.i.date) }, { h: 'No. Faktur', f: x => link('invoice', x.i.id, x.i.number) }, { h: 'NSFP', f: x => esc(x.i.fpNumber || '—') }, { h: 'Pembeli', f: x => esc(x.c.company || x.c.name || '') }, { h: 'NPWP', f: x => esc(x.c.npwp || '') }, { h: 'DPP', cls: 'num', f: x => money(x.dpp, false), csv: x => x.dpp }, { h: 'PPN', cls: 'num', f: x => money(x.ppn, false), csv: x => x.ppn }];
+      r.html = gridTable(cols, data, `<tr><td colspan="5">TOTAL (${data.length})</td><td class="num">${money(sum(data, x => x.dpp), false)}</td><td class="num">${money(sum(data, x => x.ppn), false)}</td></tr>`); r.csv = gridCSV(cols, data); break;
+    }
+    case 'asset_reg': {
+      const data = DB.assets.map(a => { const sch = assetSchedule(a); const st = assetStatus(a); const pend = sum(sch.filter(x => x.month <= ym(asOf) && !st.posted.has(x.month)), x => x.amount); return { a, st, pend }; });
+      const cols = [{ h: 'Aset', f: x => esc(x.a.name) + (x.a.disposed ? ' (dilepas)' : '') }, { h: 'Perolehan', f: x => fmtDate(x.a.acquisitionDate) }, { h: 'Metode', f: x => DEP_METHODS[x.a.method] }, { h: 'Umur (bln)', cls: 'num', f: x => x.a.lifeMonths }, { h: 'Harga perolehan', cls: 'num', f: x => money(x.a.cost, false), csv: x => x.a.cost }, { h: 'Akumulasi (dijurnal)', cls: 'num', f: x => money(x.st.accum, false), csv: x => x.st.accum }, { h: 'Nilai buku', cls: 'num', f: x => money(x.a.disposed ? 0 : x.st.book, false), csv: x => x.a.disposed ? 0 : x.st.book }, { h: 'Belum dijurnal', cls: 'num', f: x => x.pend ? `<span class="warn">${money(x.pend, false)}</span>` : '', csv: x => x.pend }];
+      const live = data.filter(x => !x.a.disposed);
+      r.html = gridTable(cols, data, `<tr><td colspan="4">TOTAL (aktif)</td><td class="num">${money(sum(live, x => x.a.cost), false)}</td><td class="num">${money(sum(live, x => x.st.accum), false)}</td><td class="num">${money(sum(live, x => x.st.book), false)}</td><td class="num">${money(sum(live, x => x.pend), false)}</td></tr>`); r.csv = gridCSV(cols, data); break;
     }
     default: r.html = '<div class="empty">Laporan tidak dikenal.</div>';
   }
