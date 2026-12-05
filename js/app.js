@@ -1,0 +1,170 @@
+'use strict';
+/* =========================================================
+   Shell aplikasi: navigasi, menu "+ Baru", pencarian, event global
+   ========================================================= */
+const NAV = [
+  ['dashboard', '#/dashboard', 'Dasbor', 'home'],
+  ['sales', '#/sales', 'Penjualan', 'sales'],
+  ['customers', '#/customers', 'Pelanggan', 'people'],
+  ['products', '#/products', 'Produk &amp; Layanan', 'box'],
+  ['expenses', '#/expenses', 'Pengeluaran', 'expense'],
+  ['vendors', '#/vendors', 'Pemasok', 'people'],
+  ['banking', '#/banking', 'Perbankan', 'bank'],
+  ['accounting', '#/accounts', 'Akuntansi', 'book'],
+  ['reports', '#/reports', 'Laporan', 'chart'],
+  ['settings', '#/settings', 'Pengaturan', 'gear'],
+];
+const NEW_MENU = [
+  ['Pelanggan', [['invoice', 'Faktur'], ['payment', 'Terima pembayaran'], ['salesReceipt', 'Kuitansi penjualan'], ['customer', 'Pelanggan baru']]],
+  ['Pemasok', [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['vendor', 'Pemasok baru']]],
+  ['Lainnya', [['deposit', 'Setoran bank'], ['transfer', 'Transfer'], ['journal', 'Jurnal umum'], ['item', 'Produk/layanan']]],
+];
+
+route('/dashboard', p => pageDashboard(p), 'dashboard');
+route('/sales', p => pageSales(p), 'sales');
+route('/invoices', p => pageInvoices(p), 'sales');
+route('/customers', p => pageCustomers(p), 'customers');
+route('/customer/:id', (id, p) => contactDetail('customer', id, p), 'customers');
+route('/products', p => pageProducts(p), 'products');
+route('/expenses', p => pageExpenses(p), 'expenses');
+route('/vendors', p => pageVendors(p), 'vendors');
+route('/vendor/:id', (id, p) => contactDetail('vendor', id, p), 'vendors');
+route('/banking', p => pageBanking(p), 'banking');
+route('/accounts', p => pageAccounts(p), 'accounting');
+route('/account/:id', (id, p) => pageAccount(id, p), 'accounting');
+route('/journals', p => pageJournals(p), 'accounting');
+route('/tax', p => pageTax(p), 'accounting');
+route('/reports', () => pageReports(), 'reports');
+route('/report/:key', (k, p) => pageReport(k, p), 'reports');
+route('/settings', () => { afterRender(bindSettings); return pageSettings(); }, 'settings');
+
+function buildChrome() {
+  $('#nav').innerHTML = NAV.map(([k, href, label, ic]) => `<a href="${href}" data-nav="${k}">${icon(ic, 20)}<span>${label}</span></a>`).join('');
+  $('#new-menu').innerHTML = NEW_MENU.map(([g, items]) => `<div class="nm-col"><h4>${g}</h4>${items.map(([t, l]) => `<button data-new="${t}">${l}</button>`).join('')}</div>`).join('');
+  updateChrome();
+}
+function updateChrome() {
+  $('#company-name').textContent = DB.company.name;
+  document.title = DB.company.name + ' · BukuKas';
+}
+
+function startNew(t, partyId) {
+  $('#new-menu').classList.remove('open');
+  const party = partyId || '';
+  switch (t) {
+    case 'customer': return openContactForm('customer');
+    case 'vendor': return openContactForm('vendor');
+    case 'item': return openItemForm();
+    case 'invoice': case 'salesReceipt': return openTxn(t, null, { customerId: party });
+    case 'payment': return openTxn(t, null, { customerId: party });
+    case 'bill': case 'billPayment': return openTxn(t, null, { vendorId: party });
+    case 'expense': {
+      const preset = {};
+      if (party) { preset.payeeId = party; preset.payeeType = getVendor(party) ? 'vendor' : 'customer'; }
+      if (currentRoute?.path === '/banking' && currentRoute.params.acct) preset.payAcct = currentRoute.params.acct;
+      return openTxn(t, null, preset);
+    }
+    case 'deposit': return openTxn(t, null, currentRoute?.params.acct ? { depositAcct: currentRoute.params.acct } : {});
+    case 'transfer': return openTxn(t, null, currentRoute?.params.acct ? { fromAcct: currentRoute.params.acct } : {});
+    default: return openTxn(t, null, {});
+  }
+}
+
+/* ---------- Pencarian global ---------- */
+function runSearch(q) {
+  const box = $('#search-results');
+  q = q.trim().toLowerCase();
+  if (q.length < 2) { box.classList.remove('open'); return; }
+  const res = [];
+  DB.customers.filter(c => c.name.toLowerCase().includes(q)).slice(0, 5).forEach(c => res.push(`<a href="#/customer/${c.id}"><span class="pill">Pelanggan</span>${esc(c.name)}</a>`));
+  DB.vendors.filter(c => c.name.toLowerCase().includes(q)).slice(0, 5).forEach(c => res.push(`<a href="#/vendor/${c.id}"><span class="pill">Pemasok</span>${esc(c.name)}</a>`));
+  DB.items.filter(i => (i.name + ' ' + i.sku).toLowerCase().includes(q)).slice(0, 4).forEach(i => res.push(`<a href="#" data-item="${i.id}"><span class="pill">Produk</span>${esc(i.name)}</a>`));
+  DB.accounts.filter(a => (a.name + ' ' + a.code).toLowerCase().includes(q)).slice(0, 4).forEach(a => res.push(`<a href="#/account/${a.id}"><span class="pill">Akun</span>${esc(acctLabel(a))}</a>`));
+  allTxns().filter(t => [t.num, t.party, t.memo, String(Math.round(t.total))].some(x => String(x || '').toLowerCase().includes(q))).slice(0, 8)
+    .forEach(t => res.push(`<a href="#" data-open="${t.type}" data-id="${t.id}"><span class="pill">${TXN_TYPES[t.type].label}</span>${esc(t.num || '')} · ${esc(t.party)} <span class="muted">${fmtDate(t.date)} · ${money(t.total)}</span></a>`));
+  box.innerHTML = res.length ? res.join('') : '<div class="muted pad">Tidak ditemukan.</div>';
+  box.classList.add('open');
+}
+
+/* ---------- Tooltip ---------- */
+function initTooltip() {
+  const tip = $('#tip');
+  document.addEventListener('mouseover', e => {
+    const el = e.target.closest('[data-tip]');
+    if (!el) { tip.classList.remove('show'); return; }
+    tip.textContent = el.dataset.tip; tip.classList.add('show');
+  });
+  document.addEventListener('mousemove', e => {
+    if (!tip.classList.contains('show')) return;
+    const w = tip.offsetWidth;
+    tip.style.left = Math.min(window.innerWidth - w - 8, e.clientX + 14) + 'px';
+    tip.style.top = (e.clientY + 16) + 'px';
+  });
+}
+
+/* ---------- Event global ---------- */
+document.addEventListener('click', async e => {
+  const t = e.target;
+  const dd = t.closest('[data-dd]');
+  $$('.dropdown.open').forEach(d => { if (!dd || d !== dd.parentElement) d.classList.remove('open'); });
+  if (dd) { dd.parentElement.classList.toggle('open'); return; }
+  if (!t.closest('#new-menu') && !t.closest('#btn-new')) $('#new-menu').classList.remove('open');
+  if (!t.closest('.search-wrap')) $('#search-results').classList.remove('open');
+
+  let el;
+  if ((el = t.closest('#btn-new'))) { $('#new-menu').classList.toggle('open'); return; }
+  if ((el = t.closest('[data-new]'))) { e.preventDefault(); startNew(el.dataset.new, el.dataset.party); return; }
+  if ((el = t.closest('[data-open]'))) { e.preventDefault(); $('#search-results').classList.remove('open'); openTxn(el.dataset.open, el.dataset.id); return; }
+  if ((el = t.closest('[data-receive]'))) { const inv = getTxn('invoice', el.dataset.receive); openPaymentForm('payment', null, { customerId: inv.customerId, docId: inv.id }); return; }
+  if ((el = t.closest('[data-paybill]'))) { const b = getTxn('bill', el.dataset.paybill); openPaymentForm('billPayment', null, { vendorId: b.vendorId, docId: b.id }); return; }
+  if ((el = t.closest('[data-print]')) && el.dataset.print.includes(':')) { const [ty, id] = el.dataset.print.split(':'); printDoc(ty, id); return; }
+  if ((el = t.closest('[data-contact]'))) { openContactForm(el.dataset.contact, el.dataset.id || null); return; }
+  if ((el = t.closest('[data-item]')) && !el.closest('.modal')) { e.preventDefault(); $('#search-results').classList.remove('open'); openItemForm(el.dataset.item || null); return; }
+  if ((el = t.closest('[data-acct-new]'))) { e.preventDefault(); openAccountForm(null); return; }
+  if ((el = t.closest('[data-acct-edit]'))) { openAccountForm(el.dataset.acctEdit); return; }
+  if ((el = t.closest('[data-acct-del]'))) {
+    const a = getAcct(el.dataset.acctDel);
+    if (await confirmDialog(`Hapus akun "${esc(a.name)}"?`, { okText: 'Hapus', danger: true })) { DB.accounts = DB.accounts.filter(x => x.id !== a.id); saveDB(); toast('Akun dihapus'); refresh(); }
+    return;
+  }
+  if ((el = t.closest('[data-fav]'))) {
+    const fav = JSON.parse(localStorage.getItem('bukukas.fav') || '["pl","bs","ar_aging"]');
+    const k = el.dataset.fav, i = fav.indexOf(k);
+    if (i >= 0) fav.splice(i, 1); else fav.push(k);
+    localStorage.setItem('bukukas.fav', JSON.stringify(fav)); refresh(); return;
+  }
+  if (t.closest('[data-rpt-csv]') && _lastReport) { download(`${_lastReport.key}-${todayISO()}.csv`, '﻿' + _lastReport.csv, 'text/csv'); return; }
+  if (t.closest('#btn-menu')) { document.body.classList.toggle('nav-open'); return; }
+  if (t.closest('#scrim')) { document.body.classList.remove('nav-open'); return; }
+});
+/* Filter list: perubahan input → query string */
+let _filterTimer = null;
+document.addEventListener('input', e => {
+  if (e.target.id === 'search') { runSearch(e.target.value); return; }
+  const f = e.target.closest('#main [data-filters]');
+  if (!f || e.target.type !== 'search' && !e.target.classList.contains('search')) return;
+  clearTimeout(_filterTimer);
+  _filterTimer = setTimeout(() => { const pos = e.target.selectionStart; setQuery({ [e.target.name]: e.target.value }); setTimeout(() => { const s = $(`#main [data-filters] [name="${e.target.name}"]`); if (s) { s.focus(); try { s.setSelectionRange(pos, pos); } catch (_) {} } }, 0); }, 300);
+});
+document.addEventListener('change', e => {
+  const f = e.target.closest('#main [data-filters]');
+  if (!f || e.target.classList.contains('search')) return;
+  const v = e.target.type === 'checkbox' ? (e.target.checked ? e.target.value : '') : e.target.value;
+  const patch = { [e.target.name]: v };
+  if (e.target.name === 'p' && v === 'custom') { patch.from = currentRoute.params.from || todayISO().slice(0, 8) + '01'; patch.to = currentRoute.params.to || todayISO(); }
+  setQuery(patch);
+});
+/* Pilihan periode dasbor ada di page-head, bukan di [data-filters] */
+document.addEventListener('change', e => {
+  if (e.target.name === 'p' && e.target.closest('#main .page-head')) setQuery({ p: e.target.value });
+});
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && !e.target.closest('input,textarea,select') && !$('#modals').children.length) { e.preventDefault(); $('#search').focus(); }
+});
+
+window.addEventListener('hashchange', render);
+window.addEventListener('storage', e => { if (e.key === STORE_KEY) { loadDB(); refresh(); } });
+loadDB();
+buildChrome();
+initTooltip();
+render();
