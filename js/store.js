@@ -68,11 +68,8 @@ function lsGet(k, def) { try { const v = localStorage.getItem(k); return v == nu
 function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* abaikan */ } }
 function saveDB() {
   _ledger = null;
+  if (typeof API !== 'undefined' && API.mode === 'remote') return; // mode server: disimpan per catatan lewat API
   try { localStorage.setItem(STORE_KEY, JSON.stringify(DB)); } catch (e) { console.warn('Penyimpanan tidak tersedia', e); }
-}
-function resetDB(demo = true) {
-  DB = demo ? buildDemoData() : freshCompany();
-  saveDB();
 }
 
 /* ---------- Lookup ---------- */
@@ -90,8 +87,13 @@ function partyName(type, id) {
   return p ? p.name : '';
 }
 function nextNumber(type) {
-  const n = (DB.seq[type] || 1000) + 1;
-  return TXN_TYPES[type].prefix + n;
+  const prefix = TXN_TYPES[type].prefix;
+  let max = DB.seq[type] || 1000;
+  for (const d of DB[COLLECTION[type]]) {
+    const s = String(d.number || '');
+    if (s.startsWith(prefix)) { const m = s.slice(prefix.length).match(/^(\d+)$/); if (m) max = Math.max(max, +m[1]); }
+  }
+  return prefix + (max + 1);
 }
 function bumpNumber(type, numStr) {
   const m = String(numStr || '').match(/(\d+)$/);
@@ -258,19 +260,14 @@ function plSummary(from, to) {
 }
 
 /* ---------- CRUD transaksi ---------- */
-function saveTxn(type, doc) {
-  const coll = DB[COLLECTION[type]];
-  if (!doc.id) { doc.id = uid(); doc.created = new Date().toISOString(); coll.push(doc); }
-  else { const i = coll.findIndex(x => x.id === doc.id); if (i >= 0) coll[i] = doc; else coll.push(doc); }
-  if (doc.number) bumpNumber(type, doc.number);
-  saveDB();
-  return doc;
+async function saveTxn(type, doc) {
+  if (!doc.id) { doc.id = uid(); doc.created = new Date().toISOString(); }
+  const saved = await putRecord(COLLECTION[type], doc);
+  if (saved.number) bumpNumber(type, saved.number);
+  return saved;
 }
-function deleteTxn(type, id) {
-  const coll = DB[COLLECTION[type]];
-  const i = coll.findIndex(x => x.id === id);
-  if (i >= 0) coll.splice(i, 1);
-  saveDB();
+async function deleteTxn(type, id) {
+  await delRecord(COLLECTION[type], id);
 }
 function txnRefs(type, id) {
   if (type === 'invoice') return DB.payments.filter(p => (p.applied || []).some(a => a.docId === id));

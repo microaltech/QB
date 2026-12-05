@@ -20,14 +20,21 @@ async function handleDelete(m, type, id) {
   const refs = txnRefs(type, id);
   if (refs.length) { toast(`Tidak bisa dihapus: ada ${refs.length} pembayaran terkait. Hapus pembayarannya dulu.`, 'err'); return; }
   if (!await confirmDialog(`Hapus ${TXN_TYPES[type].label.toLowerCase()} ini? Tindakan ini tidak dapat dibatalkan.`, { okText: 'Hapus', danger: true })) return;
-  deleteTxn(type, id); m.close(); toast(TXN_TYPES[type].label + ' dihapus'); refresh();
+  try { await deleteTxn(type, id); } catch (e) { toast(errMsg(e), 'err'); return; }
+  m.close(); toast(TXN_TYPES[type].label + ' dihapus'); refresh();
 }
 function bindSave(m, type, collect, reopen) {
+  let busy = false;
   const go = async (andNew) => {
     const doc = collect();
     if (!doc) return;
-    saveTxn(type, doc);
-    toast(TXN_TYPES[type].label + ' ' + (doc.number || '') + ' tersimpan');
+    if (busy) return;
+    busy = true; $$('.modal-foot .btn', m.el).forEach(b => b.disabled = true);
+    let saved;
+    try { saved = await saveTxn(type, doc); }
+    catch (e) { toast(errMsg(e), 'err'); return; }
+    finally { busy = false; $$('.modal-foot .btn', m.el).forEach(b => b.disabled = false); }
+    toast(TXN_TYPES[type].label + ' ' + (saved.number || '') + ' tersimpan');
     m.close(); refresh();
     if (andNew) reopen();
   };
@@ -534,13 +541,13 @@ function openContactForm(kind, id, onSaved) {
   </form>`;
   const m = openModal({ title: (src ? 'Ubah ' : 'Tambah ') + label.toLowerCase(), size: 'lg', body, footer: `<button class="btn" data-close>Batal</button><button class="btn primary" data-ok>Simpan</button>` });
   const f = $('form', m.el);
-  $('[data-ok]', m.el).onclick = () => {
+  $('[data-ok]', m.el).onclick = async () => {
     const d = formData(f);
     if (!d.name.trim()) { toast('Nama wajib diisi', 'err'); f.name.focus(); return; }
     if (DB[coll].some(x => x.name.toLowerCase() === d.name.trim().toLowerCase() && x.id !== id)) { toast('Nama sudah digunakan', 'err'); return; }
-    const out = Object.assign(src || { id: uid() }, { name: d.name.trim(), company: d.company, email: d.email, phone: d.phone, address: d.address, npwp: d.npwp, terms: num(d.terms), notes: d.notes, active: src ? d.active : true });
-    if (!src) DB[coll].push(out);
-    saveDB(); toast(label + ' tersimpan'); m.close();
+    let out = Object.assign({}, src || { id: uid() }, { name: d.name.trim(), company: d.company, email: d.email, phone: d.phone, address: d.address, npwp: d.npwp, terms: num(d.terms), notes: d.notes, active: src ? d.active : true });
+    try { out = await putRecord(coll, out); } catch (e) { toast(errMsg(e), 'err'); return; }
+    toast(label + ' tersimpan'); m.close();
     if (onSaved) onSaved(out); else refresh();
   };
 }
@@ -566,12 +573,12 @@ function openItemForm(id, onSaved) {
   const f = $('form', m.el);
   const sync = () => $('[data-inv]', f).style.display = f.type.value === 'inventory' ? '' : 'none';
   f.type.addEventListener('change', sync); sync();
-  $('[data-ok]', m.el).onclick = () => {
+  $('[data-ok]', m.el).onclick = async () => {
     const d = formData(f);
     if (!d.name.trim()) { toast('Nama wajib diisi', 'err'); return; }
-    const out = Object.assign(src || { id: uid() }, { name: d.name.trim(), sku: d.sku, type: d.type, desc: d.desc, price: num(d.price), cost: num(d.cost), incomeAcct: d.incomeAcct, expenseAcct: d.expenseAcct, qtyStart: d.type === 'inventory' ? num(d.qtyStart) : 0, taxable: d.taxable, active: src ? d.active : true });
-    if (!src) DB.items.push(out);
-    saveDB(); toast('Produk/layanan tersimpan'); m.close();
+    let out = Object.assign({}, src || { id: uid() }, { name: d.name.trim(), sku: d.sku, type: d.type, desc: d.desc, price: num(d.price), cost: num(d.cost), incomeAcct: d.incomeAcct, expenseAcct: d.expenseAcct, qtyStart: d.type === 'inventory' ? num(d.qtyStart) : 0, taxable: d.taxable, active: src ? d.active : true });
+    try { out = await putRecord('items', out); } catch (e) { toast(errMsg(e), 'err'); return; }
+    toast('Produk/layanan tersimpan'); m.close();
     if (onSaved) onSaved(out); else refresh();
   };
 }
@@ -590,16 +597,15 @@ function openAccountForm(id) {
   </form>`;
   const m = openModal({ title: src ? 'Ubah akun' : 'Akun baru', size: 'md', body, footer: `<button class="btn" data-close>Batal</button><button class="btn primary" data-ok>Simpan</button>` });
   const f = $('form', m.el);
-  $('[data-ok]', m.el).onclick = () => {
+  $('[data-ok]', m.el).onclick = async () => {
     const d = formData(f);
     if (!d.name.trim()) { toast('Nama akun wajib diisi', 'err'); return; }
     if (d.code && DB.accounts.some(x => x.code === d.code.trim() && x.id !== id)) { toast('Kode akun sudah digunakan', 'err'); return; }
-    const out = Object.assign(src || { id: uid(), sys: null }, { code: d.code.trim(), name: d.name.trim(), desc: d.desc });
+    const out = Object.assign({}, src || { id: uid(), sys: null }, { code: d.code.trim(), name: d.name.trim(), desc: d.desc });
     if (!(src?.sys || hasTx)) out.type = d.type;
     if (src && !src.sys) out.active = d.active; else if (!src) out.active = true;
-    if (!src) DB.accounts.push(out);
-    DB.accounts.sort((x, y) => String(x.code).localeCompare(String(y.code)));
-    saveDB(); toast('Akun tersimpan'); m.close(); refresh();
+    try { await putRecord('accounts', out); } catch (e) { toast(errMsg(e), 'err'); return; }
+    toast('Akun tersimpan'); m.close(); refresh();
   };
 }
 
