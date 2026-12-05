@@ -53,7 +53,7 @@ function rptTable(cols, rows) {
 }
 function rptCSV(cols, rows) { return toCSV([['', ...cols], ...rows.map(r => [' '.repeat((r.indent || 0) * 2) + r.label, ...(r.v || []).map(v => typeof v === 'number' ? round2(v) : String(v ?? '').replace(/<[^>]+>/g, ''))])]); }
 function gridTable(cols, rows, foot) {
-  return `<table class="rpt grid"><thead><tr>${cols.map(c => `<th class="${c.cls || ''}">${c.h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr class="${r._cls || ''}">${cols.map(c => `<td class="${c.cls || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}</tbody>${foot ? `<tfoot>${foot}</tfoot>` : ''}</table>`;
+  return `<table class="rpt rgrid"><thead><tr>${cols.map(c => `<th class="${c.cls || ''}">${c.h}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr class="${r._cls || ''}">${cols.map(c => `<td class="${c.cls || ''}">${c.f(r)}</td>`).join('')}</tr>`).join('')}</tbody>${foot ? `<tfoot>${foot}</tfoot>` : ''}</table>`;
 }
 function gridCSV(cols, rows) { return toCSV([cols.map(c => c.h), ...rows.map(r => cols.map(c => (c.csv ? c.csv(r) : String(c.f(r)).replace(/<[^>]+>/g, '').replace(/&amp;/g, '&'))))]); }
 
@@ -270,7 +270,7 @@ function buildReport(key, params) {
         html += `<tr class="k-sub"><td colspan="5">Total ${esc(a.name)}</td><td class="num">${money(sum(rows, x => x.dr), false)}</td><td class="num">${money(sum(rows, x => x.cr), false)}</td><td class="num">${money(rows.length ? rows[rows.length - 1].bal : opening, false)}</td></tr>`;
         rows.forEach(x => csvRows.push([acctLabel(a), x.date, TXN_TYPES[x.type].label, x.num, x.name, x.memo, x.dr, x.cr, x.bal]));
       }
-      r.html = `<table class="rpt grid"><thead><tr><th>Tanggal</th><th>Jenis</th><th>No.</th><th>Nama</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th></tr></thead><tbody>${html}</tbody></table>`;
+      r.html = `<table class="rpt rgrid"><thead><tr><th>Tanggal</th><th>Jenis</th><th>No.</th><th>Nama</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th><th class="num">Saldo</th></tr></thead><tbody>${html}</tbody></table>`;
       r.csv = toCSV(csvRows); break;
     }
     case 'journal': {
@@ -284,7 +284,7 @@ function buildReport(key, params) {
         html += `<tr class="k-sub"><td colspan="6"></td><td class="num">${money(sum(g, p => p.dr), false)}</td><td class="num">${money(sum(g, p => p.cr), false)}</td></tr>`;
         g.forEach(p => csvRows.push([p.date, TXN_TYPES[p.type].label, p.num, p.name, acctName(p.acct), p.memo, p.dr, p.cr]));
       }
-      r.html = `<table class="rpt grid"><thead><tr><th>Tanggal</th><th>Jenis</th><th>No.</th><th>Nama</th><th>Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead><tbody>${html}</tbody><tfoot><tr><td colspan="6">TOTAL</td><td class="num">${money(sum(P, p => p.dr), false)}</td><td class="num">${money(sum(P, p => p.cr), false)}</td></tr></tfoot></table>`;
+      r.html = `<table class="rpt rgrid"><thead><tr><th>Tanggal</th><th>Jenis</th><th>No.</th><th>Nama</th><th>Akun</th><th>Memo</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead><tbody>${html}</tbody><tfoot><tr><td colspan="6">TOTAL</td><td class="num">${money(sum(P, p => p.dr), false)}</td><td class="num">${money(sum(P, p => p.cr), false)}</td></tr></tfoot></table>`;
       r.csv = toCSV(csvRows); break;
     }
     case 'txn_list': {

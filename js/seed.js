@@ -204,6 +204,38 @@ function buildDemoData() {
     // Setor kas ke bank
     if (ok(D(28))) db.transfers.push({ id: uid(), number: nextNo('transfer'), date: D(28), fromAcct: 'a1000', toAcct: 'a1010', amount: 3000000, memo: 'Setor kas ke bank' });
   }
+  seedBanking(db, T, ri);
   return db;
+}
+/* Rekonsiliasi selesai s/d akhir 2 bulan lalu + mutasi BCA 3 minggu terakhir untuk ditinjau */
+function seedBanking(db, T, ri) {
+  const prevDB = DB, prevLedger = _ledger;
+  DB = db; _ledger = null;
+  try {
+    const acct = 'a1010';
+    const stmt = monthEnd(addMonths(T, -2));
+    const txs = bankTxns(acct);
+    const upto = txs.filter(t => t.date <= stmt);
+    const left = upto.filter(t => t.type === 'expense').slice(-1)[0]; // satu transaksi belum muncul di rekening koran
+    const cleared = upto.filter(t => t !== left).map(t => ({ k: t.key, amt: t.amt }));
+    db.reconciliations.push({ id: uid(), acct, status: 'done', statementDate: stmt, beginningBalance: 0, endingBalance: round2(cleared.reduce((s, c) => s + c.amt, 0)), cleared, completedAt: stmt + 'T16:00:00.000Z', completedBy: 'Data contoh', adjustment: 0 });
+    const recent = txs.filter(t => t.date > addDays(T, -21));
+    const importId = uid(), at = new Date().toISOString();
+    const mk = (date, desc, amount, extra = {}) => { const l = { id: uid(), acct, date, desc, ref: '', amount, status: 'review', importId, importedAt: at, file: 'mutasi-bca-contoh.csv', ...extra }; l.fp = bankFingerprint(acct, l); db.bankLines.push(l); return l; };
+    recent.forEach((t, i) => {
+      const who = (t.name || t.memo || '').toUpperCase();
+      const desc = t.amt > 0 ? `TRSF E-BANKING CR ${t.date.slice(8)}${t.date.slice(5, 7)}/FTSCY/WS9${ri(1000, 9999)} ${who}` : `TRSF E-BANKING DB ${t.date.slice(8)}${t.date.slice(5, 7)}/FTFVA/WS9${ri(1000, 9999)} ${who}`;
+      // sebagian sudah dicocokkan sebelumnya, sisanya menunggu ditinjau
+      mk(t.date, desc.trim(), t.amt, i % 3 === 0 ? { status: 'matched', txnKey: t.key, decidedBy: 'Data contoh', decidedAt: at } : {});
+    });
+    mk(addDays(T, -6), 'BIAYA TRANSFER ANTAR BANK', -6500);
+    mk(addDays(T, -4), 'DEBIT QRIS TOKO BANGUNAN SINAR JAYA', -385000);
+    mk(addDays(T, -2), 'BIAYA TRANSFER ANTAR BANK', -6500);
+    mk(addDays(T, -1), 'SETORAN TUNAI ATM CDM', 2500000);
+    // pelunasan faktur terbuka lewat transfer (agar muncul saran "Terima pembayaran")
+    const open = db.invoices.filter(i => !db.payments.some(p => p.applied.some(a => a.docId === i.id))).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (open) mk(addDays(T, -1), `TRSF E-BANKING CR ${partyName('customer', open.customerId).toUpperCase()} ${open.number}`, salesTotals(open).total);
+    db.bankRules.push({ id: uid(), contains: 'BIAYA TRANSFER', direction: 'out', acct: '', category: 'a6800', payee: '', active: true });
+  } finally { DB = prevDB; _ledger = prevLedger; }
 }
 function purchaseTotalRaw(d) { return round2(d.lines.reduce((s, l) => s + num(l.qty) * num(l.rate), 0)); }

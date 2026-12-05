@@ -12,6 +12,13 @@ function openTxn(type, id, preset = {}) {
 const firstBank = () => (DB.accounts.find(a => a.type === 'bank' && a.active !== false) || {}).id || '';
 const TERMS = [[0, 'Bayar saat diterima'], [7, 'Net 7'], [14, 'Net 14'], [30, 'Net 30'], [45, 'Net 45'], [60, 'Net 60']];
 
+function reconBanner(type, id) {
+  if (!id) return '';
+  const rec = reconciledIn(type, id);
+  const fed = DB.bankLines.find(l => l.txnKey === type + ':' + id && l.status !== 'review');
+  if (!rec.length && !fed) return '';
+  return `<div class="alert ${rec.length ? 'warn' : 'info'} txn-banner">${rec.length ? `<b>Sudah direkonsiliasi</b> di ${rec.map(a => esc(acctName(a))).join(', ')}. Hati-hati mengubah jumlah atau tanggal.` : ''}${fed ? `${rec.length ? '<br>' : ''}Cocok dengan mutasi bank ${fmtDate(fed.date)}: <i>${esc(fed.desc)}</i>` : ''}</div>`;
+}
 function txnFooter(isNew, extra = '') {
   return `<div class="foot-left"><button class="btn ghost" data-close>Batal</button>${!isNew ? `<button class="btn ghost danger-text" data-act="delete">${icon('trash', 16)} Hapus</button>` : ''}${extra}</div>
     <div class="foot-right"><button class="btn" data-act="save-new">Simpan &amp; baru</button><button class="btn primary" data-act="save-close">Simpan &amp; tutup</button></div>`;
@@ -19,8 +26,13 @@ function txnFooter(isNew, extra = '') {
 async function handleDelete(m, type, id) {
   const refs = txnRefs(type, id);
   if (refs.length) { toast(`Tidak bisa dihapus: ada ${refs.length} pembayaran terkait. Hapus pembayarannya dulu.`, 'err'); return; }
-  if (!await confirmDialog(`Hapus ${TXN_TYPES[type].label.toLowerCase()} ini? Tindakan ini tidak dapat dibatalkan.`, { okText: 'Hapus', danger: true })) return;
-  try { await deleteTxn(type, id); } catch (e) { toast(errMsg(e), 'err'); return; }
+  const rec = reconciledIn(type, id);
+  const warn = rec.length ? `<br><br><b class="neg">Transaksi ini sudah direkonsiliasi di ${rec.map(a => esc(acctName(a))).join(', ')}.</b> Menghapusnya akan membuat saldo awal rekonsiliasi berikutnya tidak cocok.` : '';
+  if (!await confirmDialog(`Hapus ${TXN_TYPES[type].label.toLowerCase()} ini? Tindakan ini tidak dapat dibatalkan.${warn}`, { okText: 'Hapus', danger: true })) return;
+  const key = type + ':' + id;
+  const linked = DB.bankLines.filter(l => l.txnKey === key).map(l => ({ coll: 'bankLines', data: Object.assign({}, l, { status: 'review', txnKey: '', category: '' }) }));
+  try { await commitBatch([{ coll: COLLECTION[type], id, delete: true }, ...linked], linked.length ? 'Menghapus transaksi & mengembalikan mutasi terkait' : undefined); } catch (e) { toast(errMsg(e), 'err'); return; }
+  if (linked.length) toast(`${linked.length} mutasi bank terkait dikembalikan ke Untuk ditinjau`);
   m.close(); toast(TXN_TYPES[type].label + ' dihapus'); refresh();
 }
 function bindSave(m, type, collect, reopen) {
@@ -29,6 +41,10 @@ function bindSave(m, type, collect, reopen) {
     const doc = collect();
     if (!doc) return;
     if (busy) return;
+    if (doc.id) {
+      const rec = reconciledIn(type, doc.id);
+      if (rec.length && !await confirmDialog(`Transaksi ini sudah direkonsiliasi di <b>${rec.map(a => esc(acctName(a))).join(', ')}</b>. Mengubah jumlah atau akunnya dapat membuat rekonsiliasi tidak seimbang. Tetap simpan?`, { okText: 'Tetap simpan' })) return;
+    }
     busy = true; $$('.modal-foot .btn', m.el).forEach(b => b.disabled = true);
     let saved;
     try { saved = await saveTxn(type, doc); }
@@ -92,7 +108,7 @@ function openSalesForm(type, id, preset = {}) {
       <td class="center"><input type="checkbox" name="taxable" ${l.taxable ? 'checked' : ''} title="Kena pajak"></td>
       <td><button class="icon-btn" data-del-line title="Hapus baris">${icon('trash', 16)}</button></td>
     </tr>`;
-  const body = `<form class="txn-form" onsubmit="return false">
+  const body = `<form class="txn-form" onsubmit="return false">${reconBanner(type, id)}
     <div class="txn-top">
       <div class="grid g4">
         ${field('Pelanggan', partySelect('customerId', 'customer', doc.customerId))}
@@ -259,7 +275,7 @@ function openPurchaseForm(type, id, preset = {}) {
       ${field('Tanggal pembayaran', `<input class="input" type="date" name="date" value="${doc.date}">`)}
       ${field('Metode', `<select class="input" name="method">${PAY_METHODS.map(p => `<option ${p === doc.method ? 'selected' : ''}>${p}</option>`).join('')}</select>`)}
       ${field('No. Referensi', `<input class="input" name="number" value="${esc(doc.number)}">`)}`;
-  const body = `<form class="txn-form" onsubmit="return false">
+  const body = `<form class="txn-form" onsubmit="return false">${reconBanner(type, id)}
     <div class="txn-top">
       <div class="grid g4">${payeeSel}${type === 'expense' ? '<div data-acctbal class="muted small" style="align-self:end;padding-bottom:10px"></div>' : ''}</div>
       <div class="balance-box"><span>${type === 'bill' ? 'SALDO TERUTANG' : 'JUMLAH'}</span><strong data-bigtotal>Rp 0</strong></div>
@@ -357,7 +373,7 @@ function openPaymentForm(type, id, preset = {}) {
       return { d, total, open, cur: mine[d.id] || 0 };
     }).filter(x => x.open > 0.004).sort((a, b) => a.d.date.localeCompare(b.d.date));
   };
-  const body = `<form class="txn-form" onsubmit="return false">
+  const body = `<form class="txn-form" onsubmit="return false">${reconBanner(type, id)}
     <div class="txn-top">
       <div class="grid g4">
         ${field(isRcv ? 'Pelanggan' : 'Pemasok', partySelect(partyKey, kind, doc[partyKey]))}
@@ -443,7 +459,7 @@ function openJournalForm(id, preset = {}) {
     <td><input class="input" name="desc" value="${esc(l.desc)}"></td>
     <td><select class="input" name="partyId"><option value="">—</option>${parties.map(p => `<option value="${p.id}" ${p.id === l.partyId ? 'selected' : ''}>${esc(p.name)} (${p.k})</option>`).join('')}</select></td>
     <td><button class="icon-btn" data-del-line>${icon('trash', 16)}</button></td></tr>`;
-  const body = `<form class="txn-form" onsubmit="return false">
+  const body = `<form class="txn-form" onsubmit="return false">${reconBanner('journal', id)}
     <div class="grid g5">
       ${field('Tanggal jurnal', `<input class="input" type="date" name="date" value="${doc.date}">`)}
       ${field('No. Jurnal', `<input class="input" name="number" value="${esc(doc.number)}">`)}
@@ -497,7 +513,7 @@ function openTransferForm(id, preset = {}) {
   const isNew = !id;
   const src = id ? getTxn('transfer', id) : null;
   const doc = src ? structuredClone(src) : { number: nextNumber('transfer'), date: todayISO(), fromAcct: preset.fromAcct || firstBank(), toAcct: '', amount: '', memo: '' };
-  const body = `<form class="txn-form narrow" onsubmit="return false">
+  const body = `<form class="txn-form narrow" onsubmit="return false">${reconBanner('transfer', id)}
     <div class="grid g2">
       ${field('Transfer dari akun', `<select class="input" name="fromAcct">${acctOptions(doc.fromAcct, isPayAcct)}</select>`)}
       ${field('Transfer ke akun', `<select class="input" name="toAcct">${acctOptions(doc.toAcct, a => isPayAcct(a) || ['oca', 'ocl', 'ltl', 'equity'].includes(a.type))}</select>`)}

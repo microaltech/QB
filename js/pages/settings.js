@@ -146,9 +146,9 @@ function openUserForm(u) {
 }
 
 /* ---------- Riwayat aktivitas (audit log) ---------- */
-const AUDIT_ACTIONS = { create: 'Membuat', update: 'Mengubah', delete: 'Menghapus', login: 'Masuk', register: 'Mendaftar', settings: 'Pengaturan', import: 'Mengganti data', user_create: 'Menambah pengguna', user_update: 'Mengubah pengguna', password: 'Ganti password' };
+const AUDIT_ACTIONS = { create: 'Membuat', update: 'Mengubah', delete: 'Menghapus', login: 'Masuk', register: 'Mendaftar', settings: 'Pengaturan', import: 'Mengganti data', user_create: 'Menambah pengguna', user_update: 'Mengubah pengguna', password: 'Ganti password', bulk: 'Proses massal' };
 const COLL_LABEL = Object.fromEntries(Object.entries(COLLECTION).map(([t, c]) => [c, TXN_TYPES[t].label]));
-Object.assign(COLL_LABEL, { accounts: 'Akun', customers: 'Pelanggan', vendors: 'Pemasok', items: 'Produk/Layanan', users: 'Pengguna' });
+Object.assign(COLL_LABEL, { reconciliations: 'Rekonsiliasi', bankLines: 'Mutasi bank', bankRules: 'Aturan bank', accounts: 'Akun', customers: 'Pelanggan', vendors: 'Pemasok', items: 'Produk/Layanan', users: 'Pengguna' });
 function pageAudit(params) {
   if (!isRemote() || !can('admin')) return pageHead('Riwayat aktivitas') + `<div class="empty">Riwayat aktivitas tersedia untuk admin saat aplikasi dijalankan dengan server.</div>`;
   afterRender(async root => {

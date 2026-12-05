@@ -72,11 +72,11 @@ function download(filename, text, mime = 'text/plain') {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-function toCSV(rows) {
+function toCSV(rows, d = ',') {
   return rows.map(r => r.map(c => {
     const s = String(c ?? '');
-    return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  }).join(',')).join('\n');
+    return /[",\n;\t]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }).join(d)).join('\n');
 }
 /* RNG deterministik untuk data contoh */
 function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }

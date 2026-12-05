@@ -12,6 +12,7 @@ const A = require('./auth');
 const ROOT = path.resolve(__dirname, '..');
 const ROLES = ['admin', 'standard', 'viewer'];
 const ROLE_LABEL = { admin: 'Admin', standard: 'Standar', viewer: 'Hanya lihat' };
+const QUIET_AUDIT = new Set(['bankLines']); // terlalu banyak; diringkas lewat audit 'bulk'
 const MAX_BODY = 25 * 1024 * 1024;
 const now = () => new Date().toISOString();
 
@@ -32,7 +33,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   const audit = (u, action, coll, recId, summary) => db.prepare('INSERT INTO audit (company_id, user_id, user_name, at, action, coll, rec_id, summary) VALUES (?,?,?,?,?,?,?,?)')
     .run(u.company_id, u.id, u.name, now(), action, coll || null, recId || null, summary ? String(summary).slice(0, 300) : null);
   const summarize = (coll, d) => {
-    const label = d.number || d.name || d.id;
+    const label = d.number || d.name || (d.contains ? `Aturan "${d.contains}"` : '') || (d.statementDate ? `Rekonsiliasi per ${d.statementDate}` : '') || d.id;
     return d.code ? `${d.code} · ${label}` : String(label);
   };
   const needRole = (u, ...roles) => { if (!roles.includes(u.role)) throw new HttpError(403, 'Anda tidak memiliki izin untuk tindakan ini'); };
@@ -134,60 +135,72 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     };
   });
 
-  on('PUT', '/api/records/:coll/:id', true, ({ user, params, body }) => {
-    needRole(user, 'admin', 'standard');
-    const { coll, id } = params;
+  /* Tulis / hapus satu catatan (dipanggil di dalam transaksi) */
+  function writeRecord(user, coll, id, data, baseRev) {
     if (!COLLECTIONS.includes(coll)) throw bad('Koleksi tidak dikenal');
-    const data = body.data;
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw bad('Data tidak valid');
     if (data.id !== id) throw bad('ID tidak cocok');
-    const baseRev = Number(body.baseRev) || 0;
-    return tx(db, () => {
-      const cur = db.prepare('SELECT * FROM records WHERE company_id = ? AND coll = ? AND id = ?').get(user.company_id, coll, id);
-      if (cur && !cur.deleted && cur.rev > baseRev) {
-        const by = cur.updated_by ? db.prepare('SELECT name FROM users WHERE id = ?').get(cur.updated_by)?.name : null;
-        throw new HttpError(409, `Data ini sudah diubah oleh ${by || 'pengguna lain'}. Perubahan terbaru telah dimuat; silakan ulangi.`, { record: JSON.parse(cur.data), rev: cur.rev });
+    baseRev = Number(baseRev) || 0;
+    const cur = db.prepare('SELECT * FROM records WHERE company_id = ? AND coll = ? AND id = ?').get(user.company_id, coll, id);
+    if (cur && !cur.deleted && cur.rev > baseRev) {
+      const by = cur.updated_by ? db.prepare('SELECT name FROM users WHERE id = ?').get(cur.updated_by)?.name : null;
+      throw new HttpError(409, `Data ini sudah diubah oleh ${by || 'pengguna lain'}. Perubahan terbaru telah dimuat; silakan ulangi.`, { coll, id, record: JSON.parse(cur.data), rev: cur.rev });
+    }
+    if (cur && cur.deleted && baseRev > 0) throw new HttpError(409, 'Data ini sudah dihapus oleh pengguna lain.', { coll, id, deleted: true });
+    if (coll === 'accounts' && cur && !cur.deleted) {
+      const old = JSON.parse(cur.data);
+      if (old.sys && data.sys !== old.sys) throw bad('Akun sistem tidak dapat diubah tipenya');
+    }
+    let renumbered = null;
+    if (UNIQUE_NUMBER.has(coll) && data.number) {
+      const dup = db.prepare(`SELECT 1 FROM records WHERE company_id = ? AND coll = ? AND deleted = 0 AND id <> ? AND json_extract(data, '$.number') = ?`).get(user.company_id, coll, id, String(data.number));
+      if (dup) {
+        if (cur && !cur.deleted) throw new HttpError(409, `Nomor ${data.number} sudah dipakai transaksi lain`);
+        renumbered = data.number;
+        data.number = nextFreeNumber(user.company_id, coll, data.number);
       }
-      if (cur && cur.deleted && baseRev > 0) throw new HttpError(409, 'Data ini sudah dihapus oleh pengguna lain.', { deleted: true });
-      if (coll === 'accounts' && cur && !cur.deleted) {
-        const old = JSON.parse(cur.data);
-        if (old.sys && data.sys !== old.sys) throw bad('Akun sistem tidak dapat diubah tipenya');
-      }
-      let renumbered = null;
-      if (UNIQUE_NUMBER.has(coll) && data.number) {
-        const dup = db.prepare(`SELECT 1 FROM records WHERE company_id = ? AND coll = ? AND deleted = 0 AND id <> ? AND json_extract(data, '$.number') = ?`).get(user.company_id, coll, id, String(data.number));
-        if (dup) {
-          if (cur && !cur.deleted) throw new HttpError(409, `Nomor ${data.number} sudah dipakai transaksi lain`);
-          renumbered = data.number;
-          data.number = nextFreeNumber(user.company_id, coll, data.number);
-        }
-      }
-      const rev = bumpRev(user.company_id);
-      db.prepare(`INSERT INTO records (company_id, coll, id, data, rev, deleted, updated_at, updated_by) VALUES (?,?,?,?,?,0,?,?)
-        ON CONFLICT(company_id, coll, id) DO UPDATE SET data = excluded.data, rev = excluded.rev, deleted = 0, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
-        .run(user.company_id, coll, id, JSON.stringify(data), rev, now(), user.id);
-      audit(user, cur && !cur.deleted ? 'update' : 'create', coll, id, summarize(coll, data));
-      return { record: data, rev, renumberedFrom: renumbered };
-    });
-  });
+    }
+    const rev = bumpRev(user.company_id);
+    db.prepare(`INSERT INTO records (company_id, coll, id, data, rev, deleted, updated_at, updated_by) VALUES (?,?,?,?,?,0,?,?)
+      ON CONFLICT(company_id, coll, id) DO UPDATE SET data = excluded.data, rev = excluded.rev, deleted = 0, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
+      .run(user.company_id, coll, id, JSON.stringify(data), rev, now(), user.id);
+    if (!QUIET_AUDIT.has(coll)) audit(user, cur && !cur.deleted ? 'update' : 'create', coll, id, summarize(coll, data));
+    return { coll, record: data, rev, renumberedFrom: renumbered };
+  }
+  function deleteRecord(user, coll, id, baseRev) {
+    if (!COLLECTIONS.includes(coll)) throw bad('Koleksi tidak dikenal');
+    baseRev = Number(baseRev) || 0;
+    const cur = db.prepare('SELECT * FROM records WHERE company_id = ? AND coll = ? AND id = ? AND deleted = 0').get(user.company_id, coll, id);
+    if (!cur) return { coll, id, ok: true };
+    if (cur.rev > baseRev) throw new HttpError(409, 'Data ini sudah diubah oleh pengguna lain. Muat ulang lalu coba lagi.', { coll, id, record: JSON.parse(cur.data), rev: cur.rev });
+    const d = JSON.parse(cur.data);
+    if (coll === 'accounts' && d.sys) throw bad('Akun sistem tidak dapat dihapus');
+    if (isReferenced(user.company_id, coll, id)) throw new HttpError(409, 'Tidak bisa dihapus: masih ada pembayaran yang terkait.');
+    const rev = bumpRev(user.company_id);
+    db.prepare('UPDATE records SET deleted = 1, rev = ?, updated_at = ?, updated_by = ? WHERE company_id = ? AND coll = ? AND id = ?').run(rev, now(), user.id, user.company_id, coll, id);
+    if (!QUIET_AUDIT.has(coll)) audit(user, 'delete', coll, id, summarize(coll, d));
+    return { coll, id, ok: true, rev, deleted: true };
+  }
 
+  on('PUT', '/api/records/:coll/:id', true, ({ user, params, body }) => {
+    needRole(user, 'admin', 'standard');
+    return tx(db, () => writeRecord(user, params.coll, params.id, body.data, body.baseRev));
+  });
   on('DELETE', '/api/records/:coll/:id', true, ({ user, params, query }) => {
     needRole(user, 'admin', 'standard');
-    const { coll, id } = params;
-    if (!COLLECTIONS.includes(coll)) throw bad('Koleksi tidak dikenal');
-    const baseRev = parseInt(query.get('baseRev') || '0', 10) || 0;
-    return tx(db, () => {
-      const cur = db.prepare('SELECT * FROM records WHERE company_id = ? AND coll = ? AND id = ? AND deleted = 0').get(user.company_id, coll, id);
-      if (!cur) return { ok: true };
-      if (cur.rev > baseRev) throw new HttpError(409, 'Data ini sudah diubah oleh pengguna lain. Muat ulang lalu coba lagi.', { record: JSON.parse(cur.data), rev: cur.rev });
-      const d = JSON.parse(cur.data);
-      if (coll === 'accounts' && d.sys) throw bad('Akun sistem tidak dapat dihapus');
-      if (isReferenced(user.company_id, coll, id)) throw new HttpError(409, 'Tidak bisa dihapus: masih ada pembayaran yang terkait.');
-      const rev = bumpRev(user.company_id);
-      db.prepare('UPDATE records SET deleted = 1, rev = ?, updated_at = ?, updated_by = ? WHERE company_id = ? AND coll = ? AND id = ?').run(rev, now(), user.id, user.company_id, coll, id);
-      audit(user, 'delete', coll, id, summarize(coll, d));
-      return { ok: true, rev };
-    });
+    return tx(db, () => deleteRecord(user, params.coll, params.id, query.get('baseRev')));
+  });
+  /* Banyak operasi sekaligus secara atomik (impor mutasi, kategorikan massal) */
+  on('POST', '/api/records/bulk', true, ({ user, body }) => {
+    needRole(user, 'admin', 'standard');
+    const ops = body.ops;
+    if (!Array.isArray(ops) || !ops.length) throw bad('Tidak ada operasi');
+    if (ops.length > 5000) throw bad('Terlalu banyak operasi (maks. 5000)');
+    const results = tx(db, () => ops.map(op => op.delete
+      ? deleteRecord(user, op.coll, String(op.id), op.baseRev)
+      : writeRecord(user, op.coll, String(op.data?.id), op.data, op.baseRev)));
+    if (body.summary) audit(user, 'bulk', null, null, body.summary);
+    return { results };
   });
 
   on('PUT', '/api/company', true, ({ user, body }) => {

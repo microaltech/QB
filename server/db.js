@@ -4,7 +4,7 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', 'invoices', 'salesReceipts', 'payments', 'bills', 'billPayments', 'expenses', 'deposits', 'transfers', 'journals'];
+const COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', 'invoices', 'salesReceipts', 'payments', 'bills', 'billPayments', 'expenses', 'deposits', 'transfers', 'journals', 'reconciliations', 'bankLines', 'bankRules'];
 /* Koleksi yang nomornya harus unik dalam satu perusahaan (tagihan memakai nomor dari pemasok) */
 const UNIQUE_NUMBER = new Set(['invoices', 'salesReceipts', 'payments', 'billPayments', 'expenses', 'deposits', 'transfers', 'journals']);
 
