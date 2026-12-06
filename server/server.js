@@ -15,6 +15,7 @@ const R = require('./render');
 const RV = require('./reportvm');
 const AI = require('./ai');
 const EXTRAS = require('./extras');
+const MORE = require('./more');
 
 const ROOT = path.resolve(__dirname, '..');
 const ROLES = ['admin', 'standard', 'viewer'];
@@ -1839,6 +1840,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
 
   const EXT = EXTRAS.init({ db, on, A, HttpError, bad, audit, getCompany, kvGet, kvSet, needRole, now, exportData, RV, raw, publicUser, companyOut, settingsOf, useBackupCode, cookieSecure, publicUrl,
     fetch: extFetch || undefined, googleClientId, googleClientSecret, trustProxy });
+  const MOR = MORE.init({ db, on, tx, A, HttpError, bad, audit, getCompany, kvGet, kvSet, needRole, now, exportData, RV, R, P, settingsOf, getRec, listRecs, writeRecord, fireHooks, EXT, publicUrl, fetch: extFetch || undefined, COLLECTIONS });
   async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const pm = url.pathname.match(/^\/p\/([^/]+)$/);
@@ -1874,6 +1876,9 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     if (pp && req.method === 'POST') {
       req.resume();
       try { return await createPayment(req, res, decodeURIComponent(pp[1])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
+    }
+    if (url.pathname.startsWith('/sign/')) {
+      try { if (await MOR.handleRaw(req, res, url)) return; } catch (e) { console.error(e); if (!res.headersSent) { res.writeHead(500); } return res.end(); }
     }
     if (/^\/(auth\/google|inbound\/|feed\/)/.test(url.pathname)) {
       try { if (await EXT.handleRaw(req, res, url)) return; } catch (e) { console.error(e); if (!res.headersSent) { res.writeHead(500); } return res.end(); }

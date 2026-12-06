@@ -289,4 +289,4 @@ const sanitizeDoc = h => String(h || '').slice(0, 2000000)
   .replace(/(href|src)\s*=\s*("|')\s*(javascript|vbscript):[^"']*\2/gi, '$1="#"')
   .replace(/src\s*=\s*("|')(?!data:image\/(png|jpe?g|gif|webp);base64,)[^"']*\1/gi, 'src=""');
 
-module.exports = { employeeLoginPage, employeePortalPage, payslipPage, LEAVE_TYPES, vendorPortalPage, purchaseTotals, portalPage, emailDocHTML, sanitizeDoc, salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };
+module.exports = { itemsTable, employeeLoginPage, employeePortalPage, payslipPage, LEAVE_TYPES, vendorPortalPage, purchaseTotals, portalPage, emailDocHTML, sanitizeDoc, salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };

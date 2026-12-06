@@ -1,6 +1,6 @@
 /* BukuKas service worker — network-first, cache sebagai cadangan offline.
    Permintaan /api dan /p/ tidak pernah di-cache. */
-const CACHE = 'bukukas-v3';
+const CACHE = 'bukukas-v4';
 /* Simpan kerangka aplikasi (index.html + semua skrip & gaya yang dirujuknya) saat dipasang,
    agar aplikasi bisa dibuka offline sejak kunjungan pertama */
 self.addEventListener('install', e => {
