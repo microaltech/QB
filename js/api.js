@@ -7,6 +7,7 @@ const API = { mode: 'local', user: null, company: null, rev: 0, epoch: 0, revs: 
 const ROLE_LABEL = { admin: 'Admin', standard: 'Standar', viewer: 'Hanya lihat' };
 
 async function apiFetch(method, path, body) {
+  if (body === undefined && ['POST', 'PUT', 'PATCH'].includes(method)) body = {};
   let r;
   try {
     const headers = body !== undefined ? { 'Content-Type': 'application/json' } : {};
@@ -222,7 +223,7 @@ function showAuth(msg = '', mode = 'login') {
       ${isReg ? field('Nama perusahaan', '<input class="input" name="companyName" required autocomplete="organization">') + field('Nama Anda', '<input class="input" name="name" required autocomplete="name">') : ''}
       ${field('Email', '<input class="input" type="email" name="email" required autocomplete="email">')}
       ${field('Password', `<input class="input" type="password" name="password" required minlength="8" autocomplete="${isReg ? 'new-password' : 'current-password'}">`)}
-      ${isReg ? '<label class="check"><input type="checkbox" name="demo" checked> Isi dengan data contoh untuk mencoba</label>' : ''}
+      ${isReg ? '<label class="check"><input type="checkbox" name="demo" checked> Isi dengan data contoh untuk mencoba</label>' : `<div data-totp hidden>${field('Kode verifikasi (aplikasi autentikator)', '<input class="input" name="totp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">')}</div>`}
       <div class="auth-err neg" data-err></div>
       <button class="btn primary block" type="submit">${isReg ? 'Daftar &amp; masuk' : 'Masuk'}</button>
     </form>
@@ -244,7 +245,10 @@ function showAuth(msg = '', mode = 'login') {
       }
       enterApp();
       toast(isReg ? 'Selamat datang di BukuKas!' : `Selamat datang, ${r.user.name}`);
-    } catch (e) { err.textContent = e.message; }
+    } catch (e) {
+      err.textContent = e.message;
+      if (e.data?.totpRequired) { const t = $('[data-totp]', f); t.hidden = false; $('input', t).focus(); }
+    }
     finally { btn.disabled = false; }
   });
   setTimeout(() => $('input', f)?.focus(), 30);

@@ -67,4 +67,33 @@ function loginFailed(key) {
 }
 function loginOk(key) { attempts.delete(key); }
 
-module.exports = { COOKIE, hashPassword, verifyPassword, createSession, destroySession, sessionUser, purgeExpired, parseCookies, sessionCookie, newId, loginBlocked, loginFailed, loginOk };
+/* ---------- TOTP (RFC 6238, 30 detik, 6 digit, SHA-1) ---------- */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+function base32Encode(buf) {
+  let bits = 0, val = 0, out = '';
+  for (const b of buf) { val = (val << 8) | b; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } }
+  if (bits > 0) out += B32[(val << (5 - bits)) & 31];
+  return out;
+}
+function base32Decode(str) {
+  const clean = String(str).toUpperCase().replace(/[^A-Z2-7]/g, '');
+  let bits = 0, val = 0; const out = [];
+  for (const c of clean) { val = (val << 5) | B32.indexOf(c); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } }
+  return Buffer.from(out);
+}
+const newTotpSecret = () => base32Encode(crypto.randomBytes(20));
+function totpAt(secret, counter) {
+  const buf = Buffer.alloc(8); buf.writeBigUInt64BE(BigInt(counter));
+  const h = crypto.createHmac('sha1', base32Decode(secret)).update(buf).digest();
+  const o = h[h.length - 1] & 15;
+  return String(((h.readUInt32BE(o) & 0x7fffffff) % 1000000)).padStart(6, '0');
+}
+/* Terima kode dari jendela waktu sebelumnya/berikutnya untuk toleransi jam */
+function verifyTotp(secret, code, now = Date.now()) {
+  code = String(code || '').replace(/\s/g, '');
+  if (!/^\d{6}$/.test(code) || !secret) return false;
+  const c = Math.floor(now / 30000);
+  return [-1, 0, 1].some(d => crypto.timingSafeEqual(Buffer.from(totpAt(secret, c + d)), Buffer.from(code)));
+}
+
+module.exports = { COOKIE, newTotpSecret, totpAt, verifyTotp, hashPassword, verifyPassword, createSession, destroySession, sessionUser, purgeExpired, parseCookies, sessionCookie, newId, loginBlocked, loginFailed, loginOk };

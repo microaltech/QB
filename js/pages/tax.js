@@ -2,7 +2,7 @@
 /* =========================================================
    Pajak: PPN Keluaran vs Masukan, PPh dipotong, Faktur Pajak
    ========================================================= */
-const TAX_VIEWS = [['ppn', 'PPN'], ['pph', 'PPh dipotong'], ['fp', 'Faktur Pajak']];
+const TAX_VIEWS = [['ppn', 'PPN'], ['pph', 'PPh dipotong'], ['fp', 'Faktur Pajak'], ['fiscal', 'Koreksi fiskal & PPh Badan']];
 /* Rekap PPN per masa (bulan) untuk satu tahun */
 function ppnByMonth(year) {
   const TAX = sysAcct('tax')?.id, VIN = sysAcct('vat_in')?.id;
@@ -48,6 +48,7 @@ function pageTax(params) {
   const yearSel = `<select class="input" name="y">${[2, 1, 0].map(i => +todayISO().slice(0, 4) - i).map(y => `<option ${y === year ? 'selected' : ''}>${y}</option>`).join('')}</select>`;
   const sub = `<nav class="seg">${TAX_VIEWS.map(([k, l]) => `<a href="#/tax?view=${k}&y=${year}" class="${k === view ? 'active' : ''}">${l}</a>`).join('')}</nav>`;
   const head = pageHead('Pajak', `<button class="btn" data-new="expense">Catat setoran pajak</button>`) + tabs(ACCT_TABS, '#/tax') + sub;
+  if (view === 'fiscal') return fiscalView(params, head);
   const tax = sysAcct('tax'), vin = sysAcct('vat_in');
   if (view === 'ppn') {
     const rows = ppnByMonth(year);
@@ -95,7 +96,7 @@ function pageTax(params) {
       <a class="card stat" href="#/settings"><span class="muted">Sisa jatah NSFP</span><b>${rem == null ? 'Belum diatur' : rem}</b></a>
     </div>
     <div class="filters" data-filters>${periodSelect('p', p, ['this_month', 'last_month', 'this_quarter', 'last_quarter', 'this_year', 'last_year'])}<input type="hidden" name="view" value="fp">
-      <div class="grow"></div>${missing && rem ? `<button class="btn" data-nsfp-fill="${p}">Isi NSFP otomatis (${Math.min(missing, rem)})</button>` : ''}<button class="btn" data-fp-csv="${p}">${icon('download', 16)} Ekspor CSV</button></div>` +
+      <div class="grow"></div>${missing && rem ? `<button class="btn" data-nsfp-fill="${p}">Isi NSFP otomatis (${Math.min(missing, rem)})</button>` : ''}<button class="btn" data-fp-csv="${p}">${icon('download', 16)} Ekspor CSV</button><button class="btn primary" data-coretax="${p}">${icon('download', 16)} XML Coretax</button></div>` +
     dataTable([
       { h: 'Tanggal', f: r => fmtDate(r.i.date) },
       { h: 'No. Faktur', f: r => `<a href="#" data-open="invoice" data-id="${r.i.id}">${esc(r.i.number)}</a>` },

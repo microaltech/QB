@@ -40,7 +40,7 @@ function invoicePaid(inv, recs) {
   return round2(s);
 }
 
-const NOUN = { invoices: 'Faktur', estimates: 'Penawaran', creditMemos: 'Nota Kredit', salesReceipts: 'Kuitansi', purchaseOrders: 'Pesanan Pembelian' };
+const NOUN = { invoices: 'Faktur', estimates: 'Penawaran', creditMemos: 'Nota Kredit', salesReceipts: 'Kuitansi', purchaseOrders: 'Pesanan Pembelian', salesOrders: 'Pesanan Penjualan' };
 
 /* Ringkasan dokumen dalam bentuk data siap render */
 function docView(coll, d, co, party, recs) {
@@ -115,6 +115,7 @@ body{margin:0;background:#f4f6f5;font-family:system-ui,-apple-system,Segoe UI,Ro
 .pay{margin-top:20px;padding:16px;border-radius:10px;background:#f4f6f5;white-space:pre-line;font-size:14px;line-height:1.6}
 .meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin:20px 0}
 .btn{display:inline-block;margin-top:16px;padding:10px 16px;border-radius:8px;border:1px solid #c9d3ce;background:#fff;cursor:pointer;font-size:14px}
+.paynow{background:#0e7a4f;border-color:#0e7a4f;color:#fff;font-weight:700}
 @media print{.btn{display:none}body{background:#fff}.card{border:0}}
 </style></head><body><div class="wrap"><div class="card">
 <div class="top"><div><div class="co">${esc(co.name)}</div><div class="muted">${nl2br(co.address || '')}${co.npwp ? '<br>NPWP ' + esc(co.npwp) : ''}</div></div>
@@ -126,7 +127,7 @@ ${v.noun === 'Penawaran' && v.expiryDate ? `<div class="muted">Berlaku sampai ${
 ${itemsTable(v)}
 ${v.memo ? `<p class="muted" style="margin-top:16px">${nl2br(v.memo)}</p>` : ''}
 ${v.noun === 'Faktur' && v.balance > 0 && co.payInstructions ? `<div class="pay"><b>Cara pembayaran</b>\n${esc(co.payInstructions)}${/nomor|berita/i.test(co.payInstructions) ? '' : `\n\nCantumkan nomor ${esc(v.number)} pada berita transfer.`}</div>` : ''}
-<button class="btn" onclick="window.print()">Cetak / simpan PDF</button>
+${extra.payUrl && v.noun === 'Faktur' && v.balance > 0 ? `<form method="post" action="${esc(extra.payUrl)}" style="display:inline"><button class="btn paynow" type="submit">Bayar sekarang (QRIS / Virtual Account)</button></form> ` : ''}${extra.payMsg ? `<p class="muted">${esc(extra.payMsg)}</p>` : ''}<button class="btn" onclick="window.print()">Cetak / simpan PDF</button>
 </div><p class="muted" style="text-align:center;font-size:12px">Dikirim melalui BukuKas</p></div></body></html>`;
 }
 function simplePage(title, msg) {
@@ -134,4 +135,26 @@ function simplePage(title, msg) {
 <body style="font-family:system-ui,Arial,sans-serif;background:#f4f6f5;color:#1d2a24;display:grid;place-items:center;min-height:100vh;margin:0"><div style="background:#fff;padding:32px;border-radius:12px;border:1px solid #e3e8e5;max-width:420px;text-align:center"><h2 style="margin-top:0">${esc(title)}</h2><p>${esc(msg)}</p></div></body></html>`;
 }
 
-module.exports = { salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };
+/* Email berisi dokumen HTML dari aplikasi (laporan rekening, slip gaji, laporan terjadwal).
+   Gaya .print-doc diterjemahkan ke CSS ringkas karena klien email tidak memuat app.css. */
+const DOC_CSS = `.print-doc{font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#111}.pd-head{display:flex;justify-content:space-between;gap:20px;margin-bottom:18px}
+.pd-title{text-align:right}.pd-title h1{font-size:22px;color:#0e7a4f;margin:0 0 8px}.pd-title td{padding:2px 0 2px 12px;text-align:right}.pd-logo{display:none}.pd-logo-img{max-height:60px}
+table{border-collapse:collapse}.pd-lines,.rpt{width:100%}.pd-lines th,.rpt th{background:#eef5f1;text-align:left;padding:6px;font-size:12px}.pd-lines td,.rpt td{padding:6px;border-bottom:1px solid #e5e7eb}
+.num{text-align:right}.muted{color:#666}.pre{white-space:pre-line}.k-total td,.k-grand td,.k-sub td,tfoot td{font-weight:700}.k-section td{font-weight:700;background:#f7f7f7}
+.slip-net{display:flex;justify-content:space-between;padding:10px;background:#eef5f1;margin:12px 0;font-size:15px}.grid{display:block}.pd-sign{margin-top:24px;text-align:right}.pd-sign img{max-height:60px}
+.pd-note{margin-top:16px;color:#444}.pd-foot{margin-top:16px;text-align:center;color:#666;font-size:12px}.no-print,.fc-chart{display:none}`;
+function emailDocHTML({ co, intro, html, title }) {
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><style>${DOC_CSS}</style></head><body style="margin:0;background:#f4f6f5;font-family:Arial,Helvetica,sans-serif;color:#1d2a24">
+  <div style="max-width:760px;margin:0 auto;padding:24px"><div style="background:#fff;border-radius:10px;padding:24px;border:1px solid #e3e8e5">
+  <div style="font-size:18px;font-weight:700;color:#0e7a4f;margin-bottom:12px">${esc(co.name || '')}</div>
+  ${title ? `<h2 style="margin:0 0 6px">${esc(title)}</h2>` : ''}${intro ? `<div style="font-size:14px;line-height:1.6;margin-bottom:18px">${nl2br(intro)}</div>` : ''}
+  ${html}</div><p style="font-size:12px;color:#888;text-align:center;margin-top:16px">Dikirim melalui BukuKas</p></div></body></html>`;
+}
+/* Buang elemen aktif dari HTML buatan klien sebelum dikirim lewat email */
+const sanitizeDoc = h => String(h || '').slice(0, 2000000)
+  .replace(/<\s*(script|iframe|object|embed|form|input|button|select|textarea|link|meta|base)\b[\s\S]*?(<\s*\/\s*\1\s*>|>)/gi, '')
+  .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+  .replace(/(href|src)\s*=\s*("|')\s*(javascript|vbscript):[^"']*\2/gi, '$1="#"')
+  .replace(/src\s*=\s*("|')(?!data:image\/(png|jpe?g|gif|webp);base64,)[^"']*\1/gi, 'src=""');
+
+module.exports = { emailDocHTML, sanitizeDoc, salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };

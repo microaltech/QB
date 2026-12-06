@@ -89,9 +89,9 @@ function buildDemoData() {
   const [vKayu, vTekstil, vSewa, vListrik, vNet, vCetak, vKirim] = db.vendors;
   const I = (name, sku, type, price, cost, incomeAcct, qtyStart = 0, desc = '') => ({ id: uid(), name, sku, type, desc, price, cost, incomeAcct, expenseAcct: type === 'service' ? 'a6900' : 'a5000', qtyStart, taxable: true, active: true });
   db.items = [
-    I('Kursi Rotan Klasik', 'KR-001', 'inventory', 850000, 500000, 'a4000', 40, 'Kursi rotan anyaman tangan'),
-    I('Meja Kayu Jati', 'MJ-002', 'inventory', 3500000, 2000000, 'a4000', 12, 'Meja makan jati 6 kursi'),
-    I('Lampu Hias Bambu', 'LH-003', 'inventory', 450000, 250000, 'a4000', 60),
+    I('Kursi Rotan Klasik', 'KR-001', 'inventory', 850000, 500000, 'a4000', 100, 'Kursi rotan anyaman tangan'),
+    I('Meja Kayu Jati', 'MJ-002', 'inventory', 3500000, 2000000, 'a4000', 20, 'Meja makan jati 6 kursi'),
+    I('Lampu Hias Bambu', 'LH-003', 'inventory', 450000, 250000, 'a4000', 80),
     I('Bantal Sofa Tenun', 'BS-004', 'inventory', 175000, 80000, 'a4000', 120),
     I('Gorden Custom (per m²)', 'GC-005', 'noninventory', 275000, 150000, 'a4000', 0),
     I('Jasa Desain Interior', 'JD-100', 'service', 5000000, 0, 'a4100', 0, 'Konsultasi & desain interior'),
@@ -179,7 +179,7 @@ function buildDemoData() {
     // Perlengkapan
     if (ok(D(20))) db.expenses.push({ id: uid(), number: nextNo('expense'), date: D(20), payeeType: '', payeeId: '', payAcct: 'a1000', method: 'Tunai', memo: 'ATK', lines: [{ acct: 'a6500', desc: 'Alat tulis & perlengkapan', qty: 1, rate: ri(3, 9) * 100000 }] });
     // Gaji
-    if (ok(D(25))) db.expenses.push({ id: uid(), number: nextNo('expense'), date: D(25), payeeType: '', payeeId: '', payAcct: 'a1010', method: 'Transfer Bank', memo: 'Gaji karyawan', lines: [{ acct: 'a6000', desc: 'Gaji 6 karyawan', qty: 1, rate: 22000000 }] });
+    if (ok(D(25)) && ms < addMonths(T, -2)) db.expenses.push({ id: uid(), number: nextNo('expense'), date: D(25), payeeType: '', payeeId: '', payAcct: 'a1010', method: 'Transfer Bank', memo: 'Gaji karyawan', lines: [{ acct: 'a6000', desc: 'Gaji 6 karyawan', qty: 1, rate: 22000000 }] });
     // Biaya bank & bunga
     const eom = monthEnd(ms);
     if (ok(eom)) {
@@ -222,8 +222,72 @@ function buildDemoData() {
     if (ok(D(28))) db.transfers.push({ id: uid(), number: nextNo('transfer'), date: D(28), fromAcct: 'a1000', toAcct: 'a1010', amount: 3000000, memo: 'Setor kas ke bank' });
   }
   seedExtras(db, T, ri, { sgCust, vKayu, vTekstil, vSewa, vNet, kursi, meja, lampu, bantal, desain, pasang, projHotel, locJkt, startMonth, lastKayuBill, nextNo });
+  seedBiz(db, T, ri, nextNo);
   seedBanking(db, T, ri);
   return db;
+}
+/* Data contoh fitur operasional: gudang, paket, pesanan & surat jalan, karyawan & gaji, klaim, waktu kerja */
+function seedBiz(db, T, ri, nextNo) {
+  const prevDB = DB, prevLedger = _ledger;
+  DB = db; _ledger = null;
+  try {
+    const sku = k => db.items.find(i => i.sku === k);
+    const kursi = sku('KR-001'), meja = sku('MJ-002'), lampu = sku('LH-003'), bantal = sku('BS-004'), desain = sku('JD-100');
+    Object.assign(db.company, { billApprovalLimit: 25000000, idtku: '0012345678901000000000', invoiceTemplate: { layout: 'classic', color: '#0e7a4f', signerName: 'Rina Wijaya', signerTitle: 'Direktur', footer: 'Terima kasih atas kepercayaan Anda.' } });
+    db.company.npwp = db.company.npwp || '';
+    for (const b of db.bills) if (billNeedsApproval(b)) b.approval = { status: 'approved', by: 'Data contoh', at: b.date + 'T09:00:00.000Z' };
+    kursi.reorder = 10; meja.reorder = 4; lampu.reorder = 15; bantal.reorder = 30;
+    db.warehouses = [{ id: 'main', name: 'Gudang Jakarta', address: 'Jl. Melati Raya No. 12, Jakarta', isDefault: true, active: true }, { id: uid(), name: 'Showroom Bandung', address: 'Jl. Dago 88, Bandung', isDefault: false, active: true }];
+    const bdg = db.warehouses[1].id;
+    db.stockTransfers.push({ id: uid(), number: nextNo('stockTransfer'), date: addDays(T, -20), fromWh: 'main', toWh: bdg, memo: 'Isi stok showroom', lines: [{ itemId: kursi.id, qty: 6 }, { itemId: bantal.id, qty: 20 }, { itemId: lampu.id, qty: 10 }] });
+    db.stockAdjustments.push({ id: uid(), number: nextNo('stockAdjustment'), date: addDays(T, -9), warehouseId: 'main', acct: sysAcct('stock_adj').id, memo: 'Stok opname bulanan — 2 lampu pecah', lines: [{ itemId: lampu.id, system: qtyOnHand(lampu, 'main'), counted: qtyOnHand(lampu, 'main') - 2, diff: -2, cost: lampu.cost }] });
+    db.items.push({ id: uid(), name: 'Paket Kursi Rotan + 2 Bantal', sku: 'PK-201', type: 'bundle', desc: 'Kursi rotan klasik dengan dua bantal tenun', price: 1150000, cost: 660000, incomeAcct: 'a4000', expenseAcct: 'a5000', components: [{ itemId: kursi.id, qty: 1 }, { itemId: bantal.id, qty: 2 }], qtyStart: 0, taxable: true, active: true });
+    // Pesanan penjualan: satu dikirim sebagian, satu menunggu
+    const hotel = db.customers[1], maju = db.customers[0];
+    const so1 = { id: uid(), number: nextNo('salesOrder'), date: addDays(T, -8), shipDate: addDays(T, -2), customerId: hotel.id, email: hotel.email, billAddr: hotel.address, taxRate: 11, discountPct: 0, status: 'open', memo: 'Pengadaan lobi tahap 2', note: '', lines: [{ itemId: kursi.id, desc: kursi.desc, qty: 12, rate: kursi.price, taxable: true }, { itemId: lampu.id, desc: lampu.name, qty: 8, rate: lampu.price, taxable: true }, { itemId: desain.id, desc: 'Penataan ulang lobi', qty: 1, rate: 3500000, taxable: true }] };
+    const so2 = { id: uid(), number: nextNo('salesOrder'), date: addDays(T, -1), shipDate: addDays(T, 6), customerId: maju.id, email: maju.email, billAddr: maju.address, taxRate: 11, discountPct: 0, status: 'open', memo: '', note: '', lines: [{ itemId: meja.id, desc: meja.desc, qty: 2, rate: meja.price, taxable: true }] };
+    db.salesOrders.push(so1, so2);
+    db.deliveries.push({ id: uid(), number: nextNo('delivery'), date: addDays(T, -3), customerId: hotel.id, soId: so1.id, warehouseId: 'main', shipAddr: hotel.address, courier: 'Ekspedisi Cepat Sampai', tracking: 'ECS-77812', memo: '', lines: [{ itemId: kursi.id, desc: kursi.desc, qty: 6, soLine: 0 }, { itemId: lampu.id, desc: lampu.name, qty: 8, soLine: 1 }] });
+    // Karyawan & penggajian 2 bulan terakhir
+    const E = (name, employeeNo, position, dept, ptkp, base, allowance, extra = {}) => ({ id: uid(), name, employeeNo, position, dept, ptkp, base, allowance, nik: '', npwp: '', email: '', bank: 'BCA', bankAcct: '', joinDate: addMonths(T, -30), bpjsKes: true, bpjsTk: true, jp: true, active: true, ...extra });
+    db.employees = [
+      E('Rina Wijaya', 'K-001', 'Direktur', 'Manajemen', 'K/2', 18000000, 2000000, { email: 'rina@contoh-dekorasi.id' }),
+      E('Andi Pratama', 'K-002', 'Desainer Interior', 'Desain', 'TK/0', 8500000, 1000000),
+      E('Siti Rahmawati', 'K-003', 'Staf Keuangan', 'Keuangan', 'K/1', 6500000, 750000),
+      E('Joko Susilo', 'K-004', 'Kepala Gudang', 'Operasional', 'K/3', 5500000, 500000),
+    ];
+    // Penghasilan Januari s.d. sebelum penggajian pertama di BukuKas (saldo awal PPh 21)
+    const first = addMonths(T, -2).slice(0, 7), yr = first.slice(0, 4);
+    for (const e of db.employees) {
+      Object.assign(e, { priorYear: yr, priorBruto: 0, priorPph21: 0, priorIuran: 0 });
+      for (let mth = 1; mth < +first.slice(5); mth++) {
+        const L = computePayLine(e, { base: e.base, allowance: e.allowance }, `${yr}-${String(mth).padStart(2, '0')}`);
+        e.priorBruto += L.bruto; e.priorPph21 += L.pph21; e.priorIuran += L.jhtE + L.jpE;
+      }
+      for (const k of ['priorBruto', 'priorPph21', 'priorIuran']) e[k] = round2(e[k]);
+    }
+    for (let k = 2; k >= 1; k--) {
+      const per = addMonths(T, -k).slice(0, 7), date = per + '-25';
+      const run = { id: uid(), number: nextNo('payrun'), period: per, date, payAcct: 'a1010', salaryAcct: salaryAcctId(), memo: '', lines: [] };
+      for (const e of db.employees) run.lines.push(computePayLine(e, { base: e.base, allowance: e.allowance, overtime: e.employeeNo === 'K-004' ? 450000 : 0 }, per, payYTD(e.id, per)));
+      db.payruns.push(run);
+    }
+    // Klaim biaya
+    const C = (emp, days, status, memo, lines, extra = {}) => ({ id: uid(), number: nextNo('expenseClaim'), date: addDays(T, -days), employeeId: emp.id, status, memo, lines, attachments: [], submittedBy: emp.name, ...extra });
+    const [rina, andi, siti] = db.employees;
+    db.expenseClaims.push(
+      C(andi, 18, 'paid', 'Survei lokasi Hotel Nusantara', [{ acct: 'a6900', desc: 'Tiket pesawat Jakarta–Denpasar PP', amount: 2850000 }, { acct: 'a6900', desc: 'Taksi & makan', amount: 425000 }], { approvedBy: 'Rina Wijaya', approvedAt: addDays(T, -16) + 'T10:00:00.000Z', payDate: addDays(T, -15), payAcct: 'a1010' }),
+      C(siti, 6, 'approved', 'Materai & fotokopi dokumen pajak', [{ acct: 'a6900', desc: 'Materai 10.000 × 20', amount: 200000 }, { acct: 'a6900', desc: 'Fotokopi', amount: 85000 }], { approvedBy: 'Rina Wijaya', approvedAt: addDays(T, -5) + 'T10:00:00.000Z' }),
+      C(andi, 2, 'submitted', 'Sampel kain gorden', [{ acct: 'a6900', desc: 'Sampel kain 12 motif', amount: 640000 }]),
+    );
+    // Waktu kerja yang dapat ditagihkan
+    const kafe = db.customers[2];
+    db.timeEntries.push(
+      { id: uid(), date: addDays(T, -6), employeeId: andi.id, customerId: kafe.id, projectId: '', hours: 3, rate: 450000, desc: 'Revisi denah area bar', billable: true },
+      { id: uid(), date: addDays(T, -4), employeeId: andi.id, customerId: kafe.id, projectId: '', hours: 2.5, rate: 450000, desc: 'Pemilihan material & moodboard', billable: true },
+      { id: uid(), date: addDays(T, -3), employeeId: rina.id, customerId: kafe.id, projectId: '', hours: 1, rate: 600000, desc: 'Rapat koordinasi dengan pemilik', billable: false },
+    );
+  } finally { DB = prevDB; _ledger = prevLedger; }
 }
 /* Data contoh untuk fitur lanjutan: valas, penawaran, nota kredit, PO, kredit pemasok, aset, anggaran, berulang, NSFP */
 function seedExtras(db, T, ri, x) {

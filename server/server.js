@@ -12,6 +12,7 @@ const { open, tx, COLLECTIONS, UNIQUE_NUMBER, POSTING } = require('./db');
 const A = require('./auth');
 const mail = require('./mail');
 const R = require('./render');
+const RV = require('./reportvm');
 
 const ROOT = path.resolve(__dirname, '..');
 const ROLES = ['admin', 'standard', 'viewer'];
@@ -23,25 +24,27 @@ const MAX_FILE = 10 * 1024 * 1024;
 const RAW = Symbol('raw');
 const raw = (status, headers, body) => ({ [RAW]: true, status, headers, body });
 const SHAREABLE = new Set(['invoices', 'estimates', 'creditMemos', 'salesReceipts']);
-const EMAILABLE = new Set(['invoices', 'estimates', 'creditMemos', 'salesReceipts', 'purchaseOrders']);
+const EMAILABLE = new Set(['invoices', 'estimates', 'creditMemos', 'salesReceipts', 'purchaseOrders', 'salesOrders']);
+const NO_HISTORY = new Set(['bankLines']);
+const DEFAULT_GATEWAY_BASE = { xendit: 'https://api.xendit.co', midtrans: { sandbox: 'https://app.sandbox.midtrans.com', production: 'https://app.midtrans.com' } };
 const KEEP_AUTO_SNAPSHOTS = 14, KEEP_SNAPSHOTS = 60;
 
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const bad = msg => new HttpError(400, msg);
 
-function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bukukas.db'), cookieSecure = process.env.COOKIE_SECURE === '1', publicUrl = process.env.PUBLIC_URL || '', timers = true } = {}) {
+function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bukukas.db'), cookieSecure = process.env.COOKIE_SECURE === '1', publicUrl = process.env.PUBLIC_URL || '', timers = true, gatewayBase = null, hookFetch = null } = {}) {
   const db = open(dbFile);
   A.purgeExpired(db);
   const purgeTimer = setInterval(() => A.purgeExpired(db), 3600000);
   purgeTimer.unref();
   /* Tugas latar per jam: cadangan otomatis harian + pengingat faktur otomatis */
-  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); }, 3600000) : null;
+  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); }, 3600000) : null;
   if (hourly) hourly.unref();
   const bootTimer = timers ? setTimeout(() => { try { autoSnapshots(); } catch (e) { console.error(e); } }, 5000) : null;
   if (bootTimer) bootTimer.unref();
 
   /* ---------- helper ---------- */
-  const publicUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, created_at: u.created_at, last_login: u.last_login });
+  const publicUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, created_at: u.created_at, last_login: u.last_login, totp: !!u.totp_enabled });
   const getCompany = id => db.prepare('SELECT * FROM companies WHERE id = ?').get(id);
   const companyOut = c => ({ id: c.id, name: c.name, settings: JSON.parse(c.settings), rev: c.rev, epoch: c.epoch, hasClosePass: !!c.close_hash });
   const settingsOf = cid => JSON.parse(getCompany(cid).settings || '{}');
@@ -123,6 +126,10 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (!u || !A.verifyPassword(String(body.password || ''), u.pass_hash)) { A.loginFailed(key); throw new HttpError(401, 'Email atau password salah'); }
     if (!u.active) throw new HttpError(403, 'Akun Anda dinonaktifkan. Hubungi admin perusahaan.');
+    if (u.totp_enabled) {
+      if (!String(body.totp || '').trim()) throw new HttpError(401, 'Masukkan kode verifikasi dari aplikasi autentikator', { totpRequired: true });
+      if (!A.verifyTotp(u.totp_secret, body.totp)) { A.loginFailed(key); throw new HttpError(401, 'Kode verifikasi salah atau kedaluwarsa', { totpRequired: true }); }
+    }
     A.loginOk(key);
     db.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(now(), u.id);
     audit(u, 'login');
@@ -144,6 +151,32 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     if (!validPassword(body.next)) throw bad('Password baru minimal 8 karakter');
     db.prepare('UPDATE users SET pass_hash = ? WHERE id = ?').run(A.hashPassword(body.next), user.id);
     audit(user, 'password', 'users', user.id, 'Mengubah password sendiri');
+    return { ok: true };
+  });
+  /* ---------- Verifikasi dua langkah (TOTP) ---------- */
+  const notApi = u => { if (u.apiKey) throw new HttpError(403, 'Tidak tersedia untuk API key'); };
+  on('POST', '/api/me/2fa/setup', true, ({ user }) => {
+    notApi(user);
+    if (user.totp_enabled) throw bad('Verifikasi dua langkah sudah aktif');
+    const secret = A.newTotpSecret();
+    db.prepare('UPDATE users SET totp_secret = ? WHERE id = ?').run(secret, user.id);
+    const label = encodeURIComponent('BukuKas:' + user.email);
+    return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=BukuKas&algorithm=SHA1&digits=6&period=30` };
+  });
+  on('POST', '/api/me/2fa/enable', true, ({ user, body }) => {
+    notApi(user);
+    if (!user.totp_secret) throw bad('Mulai pengaturan terlebih dahulu');
+    if (!A.verifyTotp(user.totp_secret, body.code)) throw bad('Kode tidak cocok. Pastikan jam ponsel tepat lalu coba lagi.');
+    db.prepare('UPDATE users SET totp_enabled = 1 WHERE id = ?').run(user.id);
+    audit(user, '2fa', 'users', user.id, 'Mengaktifkan verifikasi dua langkah');
+    return { ok: true };
+  });
+  on('POST', '/api/me/2fa/disable', true, ({ user, body }) => {
+    notApi(user);
+    if (!user.totp_enabled) return { ok: true };
+    if (!A.verifyTotp(user.totp_secret, body.code)) throw bad('Kode verifikasi salah');
+    db.prepare('UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?').run(user.id);
+    audit(user, '2fa', 'users', user.id, 'Menonaktifkan verifikasi dua langkah');
     return { ok: true };
   });
 
@@ -186,6 +219,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
       const old = JSON.parse(cur.data);
       if (old.sys && data.sys !== old.sys) throw bad('Akun sistem tidak dapat diubah tipenya');
     }
+    checkApprovals(user, coll, data, cur && !cur.deleted ? JSON.parse(cur.data) : null);
     let renumbered = null;
     if (UNIQUE_NUMBER.has(coll) && data.number) {
       const dup = db.prepare(`SELECT 1 FROM records WHERE company_id = ? AND coll = ? AND deleted = 0 AND id <> ? AND json_extract(data, '$.number') = ?`).get(user.company_id, coll, id, String(data.number));
@@ -199,7 +233,10 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     db.prepare(`INSERT INTO records (company_id, coll, id, data, rev, deleted, updated_at, updated_by) VALUES (?,?,?,?,?,0,?,?)
       ON CONFLICT(company_id, coll, id) DO UPDATE SET data = excluded.data, rev = excluded.rev, deleted = 0, updated_at = excluded.updated_at, updated_by = excluded.updated_by`)
       .run(user.company_id, coll, id, JSON.stringify(data), rev, now(), user.id);
-    if (!QUIET_AUDIT.has(coll)) audit(user, cur && !cur.deleted ? 'update' : 'create', coll, id, summarize(coll, data));
+    const action = cur && !cur.deleted ? 'update' : 'create';
+    if (!QUIET_AUDIT.has(coll)) audit(user, action, coll, id, summarize(coll, data));
+    history(user, coll, id, rev, action, data);
+    if (ctx) (ctx.changes || (ctx.changes = [])).push({ coll, id, action, data });
     return { coll, record: data, rev, renumberedFrom: renumbered };
   }
   function deleteRecord(user, coll, id, baseRev, ctx) {
@@ -210,21 +247,46 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     if (cur.rev > baseRev) throw new HttpError(409, 'Data ini sudah diubah oleh pengguna lain. Muat ulang lalu coba lagi.', { coll, id, record: JSON.parse(cur.data), rev: cur.rev });
     const d = JSON.parse(cur.data);
     if (coll === 'accounts' && d.sys) throw bad('Akun sistem tidak dapat dihapus');
+    if (user.role !== 'admin' && (coll === 'payruns' || coll === 'employees')) throw new HttpError(403, 'Hanya admin yang dapat mengubah data gaji dan karyawan');
+    if (user.role !== 'admin' && coll === 'expenseClaims' && ['approved', 'paid'].includes(d.status)) throw new HttpError(403, 'Klaim yang sudah disetujui hanya dapat dihapus admin');
     if (isReferenced(user.company_id, coll, id)) throw new HttpError(409, 'Tidak bisa dihapus: masih ada pembayaran atau kredit yang terkait.');
     if (POSTING.has(coll)) checkClosed(user, ctx, [d.date]);
     const rev = bumpRev(user.company_id);
     db.prepare('UPDATE records SET deleted = 1, rev = ?, updated_at = ?, updated_by = ? WHERE company_id = ? AND coll = ? AND id = ?').run(rev, now(), user.id, user.company_id, coll, id);
     if (!QUIET_AUDIT.has(coll)) audit(user, 'delete', coll, id, summarize(coll, d));
+    history(user, coll, id, rev, 'delete', d);
+    if (ctx) (ctx.changes || (ctx.changes = [])).push({ coll, id, action: 'delete', data: d });
     return { coll, id, ok: true, rev, deleted: true };
+  }
+  function history(user, coll, id, rev, action, data) {
+    if (NO_HISTORY.has(coll)) return;
+    db.prepare('INSERT INTO record_history (company_id, coll, rec_id, rev, action, data, at, user_id, user_name) VALUES (?,?,?,?,?,?,?,?,?)').run(user.company_id, coll, id, rev, action, JSON.stringify(data), now(), user.id || null, user.name || null);
+  }
+  /* Persetujuan tagihan & klaim hanya oleh admin; gaji & data karyawan hanya admin */
+  function checkApprovals(user, coll, data, old) {
+    if (user.role === 'admin') return;
+    const deny = msg => { throw new HttpError(403, msg); };
+    if (coll === 'payruns' || coll === 'employees') deny('Hanya admin yang dapat mengubah data gaji dan karyawan');
+    if (coll === 'bills' && data.approval?.status === 'approved' && JSON.stringify(data.approval) !== JSON.stringify(old?.approval || null)) deny('Hanya admin yang dapat menyetujui tagihan');
+    if (coll === 'expenseClaims') {
+      const st = data.status || 'draft', was = old?.status || 'draft';
+      if (['approved', 'rejected'].includes(st) && st !== was) deny('Hanya admin yang dapat menyetujui atau menolak klaim');
+      if (st === 'paid' && !['approved', 'paid'].includes(was)) deny('Klaim harus disetujui admin sebelum dibayar');
+      if (['approved', 'paid'].includes(was) && JSON.stringify(data.lines) !== JSON.stringify(old.lines)) deny('Klaim yang sudah disetujui tidak dapat diubah');
+    }
   }
 
   on('PUT', '/api/records/:coll/:id', true, ({ user, params, body, ctx }) => {
     needRole(user, 'admin', 'standard');
-    return tx(db, () => writeRecord(user, params.coll, params.id, body.data, body.baseRev, ctx));
+    const out = tx(db, () => writeRecord(user, params.coll, params.id, body.data, body.baseRev, ctx));
+    fireHooks(user.company_id, ctx.changes);
+    return out;
   });
   on('DELETE', '/api/records/:coll/:id', true, ({ user, params, query, ctx }) => {
     needRole(user, 'admin', 'standard');
-    return tx(db, () => deleteRecord(user, params.coll, params.id, query.get('baseRev'), ctx));
+    const out = tx(db, () => deleteRecord(user, params.coll, params.id, query.get('baseRev'), ctx));
+    fireHooks(user.company_id, ctx.changes);
+    return out;
   });
   /* Banyak operasi sekaligus secara atomik (impor mutasi, kategorikan massal) */
   on('POST', '/api/records/bulk', true, ({ user, body, ctx }) => {
@@ -236,6 +298,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
       ? deleteRecord(user, op.coll, String(op.id), op.baseRev, ctx)
       : writeRecord(user, op.coll, String(op.data?.id), op.data, op.baseRev, ctx)));
     if (body.summary) audit(user, 'bulk', null, null, body.summary);
+    fireHooks(user.company_id, ctx.changes);
     return { results };
   });
 
@@ -445,7 +508,9 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const d = link && getRec(link.company_id, link.coll, link.rec_id);
     if (!d) return html(404, R.simplePage('Dokumen tidak ditemukan', 'Tautan ini tidak berlaku lagi atau dokumen telah dihapus. Hubungi pengirim untuk tautan baru.'));
     db.prepare('UPDATE share_links SET views = views + 1, last_view = ? WHERE token = ?').run(now(), token);
-    html(200, R.publicPage(docViewFor(link.company_id, link.coll, d), { nsfp: link.coll === 'invoices' ? d.fpNumber : '' }));
+    const gw = kvGet(link.company_id, 'gateway');
+    const payMsg = { failed: 'Pembayaran online gagal dibuat. Silakan coba lagi atau gunakan cara pembayaran lain.' }[new URL(req.url, 'http://x').searchParams.get('pay')] || '';
+    html(200, R.publicPage(docViewFor(link.company_id, link.coll, d), { nsfp: link.coll === 'invoices' ? d.fpNumber : '', payUrl: gw?.provider && gw.secretKey && link.coll === 'invoices' ? `/p/${token}/pay` : '', payMsg }));
   }
 
   /* ---------- Email ---------- */
@@ -574,6 +639,302 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     return out;
   }
 
+  /* ---------- Email dokumen HTML (laporan rekening, slip gaji) ---------- */
+  on('POST', '/api/email/html', true, async ({ user, body }) => {
+    needRole(user, 'admin', 'standard');
+    const kind = ['statement', 'payslip'].includes(body.kind) ? body.kind : null;
+    if (!kind) throw bad('Jenis dokumen tidak dikenal');
+    if (kind === 'payslip') needRole(user, 'admin');
+    const to = String(body.to || '').trim();
+    if (!to.split(/[,;]\s*/).every(validEmail)) throw bad('Alamat email tujuan tidak valid');
+    const cfg = smtpCfg(user.company_id);
+    const co = { ...settingsOf(user.company_id), name: getCompany(user.company_id).name };
+    const subject = String(body.subject || '').replace(/[\r\n]/g, ' ').slice(0, 250) || co.name;
+    const intro = String(body.intro || '').slice(0, 5000);
+    const html = R.emailDocHTML({ co, intro, html: R.sanitizeDoc(body.html) });
+    const ref = String(body.ref || '').slice(0, 100);
+    try { await mail.sendMail(cfg, { to, subject, text: intro || subject, html }); logMail(user.company_id, user.name, kind, null, ref, null, to, subject); }
+    catch (e) { logMail(user.company_id, user.name, kind, null, ref, null, to, subject, e); throw new HttpError(502, 'Email gagal dikirim: ' + e.message); }
+    audit(user, 'email', null, null, `Mengirim ${kind === 'payslip' ? 'slip gaji' : 'laporan rekening'} ke ${to.slice(0, 100)}`);
+    return { ok: true };
+  });
+
+  /* ---------- Riwayat perubahan per dokumen ---------- */
+  on('GET', '/api/history/:coll/:id', true, ({ user, params }) => {
+    if (!COLLECTIONS.includes(params.coll)) throw bad('Koleksi tidak dikenal');
+    const rows = db.prepare('SELECT rev, action, data, at, user_name FROM record_history WHERE company_id = ? AND coll = ? AND rec_id = ? ORDER BY id DESC LIMIT 100').all(user.company_id, params.coll, params.id);
+    return { history: rows.map(r => ({ rev: r.rev, action: r.action, at: r.at, userName: r.user_name, data: r.data ? JSON.parse(r.data) : null })) };
+  });
+
+  /* ---------- API key & webhook ---------- */
+  on('GET', '/api/integrations/keys', true, ({ user }) => {
+    needRole(user, 'admin'); notApi(user);
+    return { keys: db.prepare('SELECT id, name, prefix, role, created_at, last_used FROM api_keys WHERE company_id = ? AND revoked = 0 ORDER BY created_at').all(user.company_id).map(k => ({ id: k.id, name: k.name, prefix: k.prefix, role: k.role, created: k.created_at, lastUsed: k.last_used })) };
+  });
+  on('POST', '/api/integrations/keys', true, ({ user, body }) => {
+    needRole(user, 'admin'); notApi(user);
+    const name = String(body.name || '').trim().slice(0, 80);
+    if (!name) throw bad('Nama key wajib diisi');
+    const role = body.role === 'viewer' ? 'viewer' : 'standard';
+    const key = 'bk_' + crypto.randomBytes(24).toString('base64url');
+    const id = A.newId();
+    db.prepare('INSERT INTO api_keys (id, company_id, name, prefix, key_hash, role, created_at, created_by) VALUES (?,?,?,?,?,?,?,?)').run(id, user.company_id, name, key.slice(0, 10), sha256(key), role, now(), user.id);
+    audit(user, 'api_key', null, null, `Membuat API key "${name}"`);
+    return { id, key };
+  });
+  on('DELETE', '/api/integrations/keys/:id', true, ({ user, params }) => {
+    needRole(user, 'admin'); notApi(user);
+    const r = db.prepare('UPDATE api_keys SET revoked = 1 WHERE id = ? AND company_id = ?').run(params.id, user.company_id);
+    if (!r.changes) throw new HttpError(404, 'API key tidak ditemukan');
+    audit(user, 'api_key', null, null, 'Mencabut API key');
+    return { ok: true };
+  });
+  const hookOut = h => ({ id: h.id, url: h.url, events: JSON.parse(h.events), active: !!h.active, lastStatus: h.last_status, lastAt: h.last_at });
+  on('GET', '/api/integrations/webhooks', true, ({ user }) => { needRole(user, 'admin'); notApi(user); return { hooks: db.prepare('SELECT * FROM webhooks WHERE company_id = ? ORDER BY created_at').all(user.company_id).map(hookOut) }; });
+  on('POST', '/api/integrations/webhooks', true, ({ user, body }) => {
+    needRole(user, 'admin'); notApi(user);
+    let u; try { u = new URL(String(body.url || '')); } catch (_) { throw bad('URL tidak valid'); }
+    if (!['https:', 'http:'].includes(u.protocol)) throw bad('URL harus http(s)');
+    const events = (Array.isArray(body.events) ? body.events : []).map(String).filter(e => COLLECTIONS.includes(e)).slice(0, 40);
+    const id = A.newId(), secret = 'whsec_' + crypto.randomBytes(24).toString('base64url');
+    db.prepare('INSERT INTO webhooks (id, company_id, url, secret, events, created_at) VALUES (?,?,?,?,?,?)').run(id, user.company_id, u.toString(), secret, JSON.stringify(events), now());
+    audit(user, 'webhook', null, null, 'Menambah webhook ' + u.host);
+    return { id, secret };
+  });
+  on('DELETE', '/api/integrations/webhooks/:id', true, ({ user, params }) => {
+    needRole(user, 'admin'); notApi(user);
+    db.prepare('DELETE FROM webhooks WHERE id = ? AND company_id = ?').run(params.id, user.company_id);
+    return { ok: true };
+  });
+  on('POST', '/api/integrations/webhooks/:id/test', true, async ({ user, params }) => {
+    needRole(user, 'admin'); notApi(user);
+    const h = db.prepare('SELECT * FROM webhooks WHERE id = ? AND company_id = ?').get(params.id, user.company_id);
+    if (!h) throw new HttpError(404, 'Webhook tidak ditemukan');
+    const status = await deliverHook(h, { event: 'ping', at: now(), company: user.company_id });
+    return { ok: status >= 200 && status < 300, status };
+  });
+  async function deliverHook(h, payload) {
+    const body = JSON.stringify(payload);
+    const sig = 'sha256=' + crypto.createHmac('sha256', h.secret).update(body).digest('hex');
+    let status;
+    try {
+      const r = await (hookFetch || fetch)(h.url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'BukuKas-Webhook/1', 'X-BukuKas-Event': payload.event, 'X-BukuKas-Signature': sig }, body, signal: AbortSignal.timeout(8000) });
+      status = r.status;
+    } catch (e) { status = 'error: ' + String(e.message || e).slice(0, 80); }
+    db.prepare('UPDATE webhooks SET last_status = ?, last_at = ? WHERE id = ?').run(String(status), now(), h.id);
+    return typeof status === 'number' ? status : 0;
+  }
+  function fireHooks(cid, changes) {
+    if (!changes || !changes.length) return;
+    const hooks = db.prepare('SELECT * FROM webhooks WHERE company_id = ? AND active = 1').all(cid);
+    if (!hooks.length) return;
+    for (const h of hooks) {
+      const ev = JSON.parse(h.events);
+      const list = changes.filter(c => (!ev.length || ev.includes(c.coll)) && !NO_HISTORY.has(c.coll));
+      (async () => { for (const c of list.slice(0, 200)) await deliverHook(h, { event: `${c.coll}.${c.action}`, coll: c.coll, id: c.id, data: c.data, at: now(), company: cid }); })().catch(() => {});
+    }
+  }
+  const sha256 = x => crypto.createHash('sha256').update(x).digest('hex');
+  function apiKeyUser(req) {
+    const m = String(req.headers.authorization || '').match(/^Bearer\s+(bk_[\w-]{20,})$/);
+    if (!m) return null;
+    const k = db.prepare('SELECT * FROM api_keys WHERE key_hash = ? AND revoked = 0').get(sha256(m[1]));
+    if (!k) return null;
+    db.prepare('UPDATE api_keys SET last_used = ? WHERE id = ?').run(now(), k.id);
+    return { id: 'apikey:' + k.id, company_id: k.company_id, name: 'API: ' + k.name, email: '', role: k.role === 'viewer' ? 'viewer' : 'standard', active: 1, apiKey: true };
+  }
+
+  /* ---------- Impor pesanan dari marketplace / toko online ---------- */
+  const resolveAcct = (cid, ref, type) => {
+    const accts = listRecs(cid, 'accounts');
+    if (ref) { const a = accts.find(x => x.id === ref || String(x.code) === String(ref)); if (a) return a.id; }
+    return (accts.find(x => x.type === type && x.active !== false) || {}).id;
+  };
+  on('POST', '/api/integrations/sales', true, ({ user, body, ctx }) => {
+    needRole(user, 'admin', 'standard');
+    const cid = user.company_id;
+    const ext = String(body.externalId || '').trim().slice(0, 120);
+    if (!ext) throw bad('externalId wajib diisi');
+    const prior = db.prepare("SELECT coll, rec_id FROM ext_refs WHERE company_id = ? AND kind = 'sale' AND ext_id = ?").get(cid, ext);
+    if (prior) { const d = getRec(cid, prior.coll, prior.rec_id); return { duplicate: true, id: prior.rec_id, number: d?.number || '' }; }
+    const lines = Array.isArray(body.lines) ? body.lines.slice(0, 500) : [];
+    if (!lines.length) throw bad('lines wajib diisi');
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(body.date || '')) ? body.date : now().slice(0, 10);
+    const items = listRecs(cid, 'items');
+    const co = settingsOf(cid);
+    const out = tx(db, () => {
+      const custName = String(body.customer || body.channel || 'Pelanggan Marketplace').trim().slice(0, 120);
+      let cust = listRecs(cid, 'customers').find(c => c.name.toLowerCase() === custName.toLowerCase());
+      if (!cust) { cust = { id: A.newId(), name: custName, company: '', email: String(body.email || ''), phone: '', address: String(body.address || ''), terms: 0, npwp: '', notes: body.channel ? 'Dari ' + body.channel : '', active: true }; writeRecord(user, 'customers', cust.id, cust, 0, ctx); }
+      const sl = lines.map(l => {
+        const it = l.sku ? items.find(i => String(i.sku) === String(l.sku)) : null;
+        if (l.sku && !it) throw bad(`SKU ${l.sku} tidak ditemukan`);
+        const qty = Number(l.qty) || 1, rate = Number(l.price ?? l.rate ?? it?.price) || 0;
+        return { itemId: it?.id || '', desc: String(l.desc || it?.name || 'Penjualan'), qty, rate, taxable: l.taxable ?? (it ? it.taxable !== false : true) };
+      });
+      const depositAcct = resolveAcct(cid, body.depositAcct, 'bank');
+      const sr = { id: A.newId(), number: nextFreeNumber(cid, 'salesReceipts', 'SR-1000'), date, customerId: cust.id, depositAcct, method: String(body.channel || 'Marketplace').slice(0, 60), taxRate: body.taxRate != null ? Number(body.taxRate) || 0 : Number(co.taxRate) || 0, discountPct: 0, memo: `${body.channel || 'Marketplace'} ${ext}`, note: '', lines: sl, externalId: ext, created: now() };
+      writeRecord(user, 'salesReceipts', sr.id, sr, 0, ctx);
+      let feeId = null;
+      if (Number(body.fee) > 0) {
+        const fee = { id: A.newId(), number: nextFreeNumber(cid, 'expenses', 'EXP-1000'), date, payeeType: '', payeeId: '', payAcct: depositAcct, method: 'Potongan marketplace', memo: `Biaya ${body.channel || 'marketplace'} ${ext}`, lines: [{ acct: resolveAcct(cid, body.feeAcct, 'expense'), desc: 'Potongan/komisi marketplace', qty: 1, rate: Number(body.fee) }], externalId: ext, created: now() };
+        writeRecord(user, 'expenses', fee.id, fee, 0, ctx); feeId = fee.id;
+      }
+      db.prepare("INSERT INTO ext_refs (company_id, kind, ext_id, coll, rec_id, created_at) VALUES (?, 'sale', ?, 'salesReceipts', ?, ?)").run(cid, ext, sr.id, now());
+      audit(user, 'integration', 'salesReceipts', sr.id, `Penjualan ${body.channel || 'marketplace'} ${ext}`);
+      return { created: true, id: sr.id, number: sr.number, feeExpenseId: feeId, total: R.salesTotals(sr).total };
+    });
+    fireHooks(cid, ctx.changes);
+    return out;
+  });
+
+  /* ---------- Pembayaran online (Xendit / Midtrans) ---------- */
+  const GW_BASE = Object.assign({}, DEFAULT_GATEWAY_BASE, gatewayBase || {});
+  on('GET', '/api/integrations/gateway', true, ({ user }) => {
+    needRole(user, 'admin'); notApi(user);
+    const g = kvGet(user.company_id, 'gateway') || {};
+    return { gateway: { provider: g.provider || '', mode: g.mode || 'sandbox', depositAcct: g.depositAcct || '', hasSecret: !!g.secretKey, hasCallbackToken: !!g.callbackToken } };
+  });
+  on('PUT', '/api/integrations/gateway', true, ({ user, body, req }) => {
+    needRole(user, 'admin'); notApi(user);
+    const prev = kvGet(user.company_id, 'gateway') || {};
+    const provider = ['xendit', 'midtrans'].includes(body.provider) ? body.provider : '';
+    const next = { provider, mode: body.mode === 'production' ? 'production' : 'sandbox', secretKey: body.secretKey ? String(body.secretKey).trim() : (provider === prev.provider ? prev.secretKey || '' : ''), callbackToken: body.callbackToken ? String(body.callbackToken).trim() : prev.callbackToken || '', depositAcct: String(body.depositAcct || '') };
+    if (provider && !next.secretKey) throw bad('Secret / server key wajib diisi');
+    kvSet(user.company_id, 'gateway', next);
+    baseUrlFor(user.company_id, req);
+    audit(user, 'gateway', null, null, provider ? `Mengaktifkan pembayaran online (${provider})` : 'Menonaktifkan pembayaran online');
+    return { ok: true };
+  });
+  async function createPayment(req, res, token) {
+    const redirect = loc => { res.writeHead(303, { Location: loc, 'Cache-Control': 'no-store' }); res.end(); };
+    const link = /^[\w-]{10,64}$/.test(token) ? db.prepare('SELECT * FROM share_links WHERE token = ?').get(token) : null;
+    const d = link && link.coll === 'invoices' && getRec(link.company_id, 'invoices', link.rec_id);
+    if (!d) { res.writeHead(404); return res.end(); }
+    const cid = link.company_id, g = kvGet(cid, 'gateway');
+    const view = docViewFor(cid, 'invoices', d);
+    if (!g?.provider || !g.secretKey || view.balance <= 0) return redirect('/p/' + token);
+    const base = baseUrlFor(cid, req);
+    const orderId = `BK-${d.number || 'INV'}-${crypto.randomBytes(4).toString('hex')}`.replace(/[^\w-]/g, '').slice(0, 50);
+    const cust = getRec(cid, 'customers', d.customerId) || {};
+    const amount = Math.round(view.cur === 'IDR' ? view.balance : view.balance * (Number(d.fxRate) || 1));
+    const auth = 'Basic ' + Buffer.from(g.secretKey + ':').toString('base64');
+    try {
+      let url;
+      if (g.provider === 'xendit') {
+        const r = await fetch(GW_BASE.xendit + '/v2/invoices', { method: 'POST', headers: { Authorization: auth, 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ external_id: orderId, amount, currency: 'IDR', description: `Faktur ${d.number} · ${getCompany(cid).name}`, payer_email: (d.email || cust.email || '').split(',')[0].trim() || undefined, success_redirect_url: `${base}/p/${token}?pay=done`, failure_redirect_url: `${base}/p/${token}?pay=failed` }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.invoice_url) throw new Error(j.message || 'HTTP ' + r.status);
+        url = j.invoice_url;
+      } else {
+        const mb = typeof GW_BASE.midtrans === 'string' ? GW_BASE.midtrans : GW_BASE.midtrans[g.mode];
+        const r = await fetch(mb + '/snap/v1/transactions', { method: 'POST', headers: { Authorization: auth, 'Content-Type': 'application/json', Accept: 'application/json' }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ transaction_details: { order_id: orderId, gross_amount: amount }, customer_details: { first_name: cust.name || '', email: (d.email || cust.email || '').split(',')[0].trim() || undefined }, callbacks: { finish: `${base}/p/${token}?pay=done` } }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.redirect_url) throw new Error((j.error_messages || []).join('; ') || 'HTTP ' + r.status);
+        url = j.redirect_url;
+      }
+      db.prepare("INSERT INTO ext_refs (company_id, kind, ext_id, coll, rec_id, created_at) VALUES (?, 'pay', ?, 'invoices', ?, ?)").run(cid, orderId, d.id, now());
+      return redirect(url);
+    } catch (e) {
+      console.error('Gateway error:', e.message);
+      return redirect(`/p/${token}?pay=failed`);
+    }
+  }
+  /* Catat pembayaran dari notifikasi gateway (idempoten per order) */
+  function recordGatewayPayment(provider, orderId, paid) {
+    const ref = db.prepare("SELECT * FROM ext_refs WHERE kind = 'pay' AND ext_id = ?").get(orderId);
+    if (!ref) throw new HttpError(404, 'Order tidak dikenal');
+    if (db.prepare("SELECT 1 FROM ext_refs WHERE company_id = ? AND kind = 'paid' AND ext_id = ?").get(ref.company_id, orderId)) return { duplicate: true };
+    const cid = ref.company_id, inv = getRec(cid, 'invoices', ref.rec_id);
+    if (!inv) throw new HttpError(404, 'Faktur tidak ditemukan');
+    const g = kvGet(cid, 'gateway') || {};
+    const view = docViewFor(cid, 'invoices', inv);
+    const rate = view.cur === 'IDR' ? 1 : (Number(inv.fxRate) || 1);
+    const amtDoc = Math.min(view.balance, Math.round(Number(paid) / rate * 100) / 100);
+    const sys = { id: null, company_id: cid, name: 'Pembayaran online (' + provider + ')', role: 'admin' };
+    const ctx = { closeOk: true };
+    return tx(db, () => {
+      const p = { id: A.newId(), number: nextFreeNumber(cid, 'payments', 'PAY-1000'), date: now().slice(0, 10), customerId: inv.customerId, depositAcct: resolveAcct(cid, g.depositAcct, 'bank'), method: provider === 'xendit' ? 'Xendit (QRIS/VA)' : 'Midtrans (QRIS/VA)', memo: 'Pembayaran online ' + orderId, currency: inv.currency || 'IDR', fxRate: inv.fxRate || 1, amount: amtDoc, applied: amtDoc > 0 ? [{ docId: inv.id, amount: amtDoc }] : [], created: now(), gateway: { provider, orderId } };
+      writeRecord(sys, 'payments', p.id, p, 0, ctx);
+      db.prepare("INSERT INTO ext_refs (company_id, kind, ext_id, coll, rec_id, created_at) VALUES (?, 'paid', ?, 'payments', ?, ?)").run(cid, orderId, p.id, now());
+      setImmediate(() => fireHooks(cid, ctx.changes));
+      return { ok: true, paymentId: p.id };
+    });
+  }
+  on('POST', '/api/pay/callback/xendit', false, ({ req, body }) => {
+    const orderId = String(body.external_id || '');
+    const ref = db.prepare("SELECT company_id FROM ext_refs WHERE kind = 'pay' AND ext_id = ?").get(orderId);
+    const g = ref && kvGet(ref.company_id, 'gateway');
+    const tok = String(req.headers['x-callback-token'] || '');
+    if (!g || !g.callbackToken || tok.length !== g.callbackToken.length || !crypto.timingSafeEqual(Buffer.from(tok), Buffer.from(g.callbackToken))) throw new HttpError(401, 'Token callback tidak valid');
+    if (!['PAID', 'SETTLED'].includes(String(body.status))) return { ignored: true };
+    return recordGatewayPayment('xendit', orderId, body.paid_amount ?? body.amount);
+  });
+  on('POST', '/api/pay/callback/midtrans', false, ({ body }) => {
+    const orderId = String(body.order_id || '');
+    const ref = db.prepare("SELECT company_id FROM ext_refs WHERE kind = 'pay' AND ext_id = ?").get(orderId);
+    const g = ref && kvGet(ref.company_id, 'gateway');
+    if (!g) throw new HttpError(404, 'Order tidak dikenal');
+    const expect = crypto.createHash('sha512').update(orderId + String(body.status_code) + String(body.gross_amount) + g.secretKey).digest('hex');
+    const got = String(body.signature_key || '');
+    if (got.length !== expect.length || !crypto.timingSafeEqual(Buffer.from(got), Buffer.from(expect))) throw new HttpError(401, 'Tanda tangan tidak valid');
+    const st = String(body.transaction_status);
+    if (!(st === 'settlement' || (st === 'capture' && body.fraud_status !== 'challenge'))) return { ignored: true };
+    return recordGatewayPayment('midtrans', orderId, body.gross_amount);
+  });
+
+  /* ---------- Laporan terjadwal via email ---------- */
+  on('GET', '/api/reports/schedules', true, ({ user }) => { needRole(user, 'admin'); return { schedules: kvGet(user.company_id, 'report_schedules') || [] }; });
+  on('POST', '/api/reports/schedules', true, ({ user, body }) => {
+    needRole(user, 'admin'); notApi(user);
+    const key = String(body.key || '');
+    if (!/^[\w]{1,40}$/.test(key)) throw bad('Laporan tidak dikenal');
+    const to = (Array.isArray(body.to) ? body.to : []).map(x => String(x).trim()).filter(Boolean).slice(0, 10);
+    if (!to.length || !to.every(validEmail)) throw bad('Alamat email tidak valid');
+    const list = kvGet(user.company_id, 'report_schedules') || [];
+    if (list.length >= 30) throw bad('Maksimal 30 jadwal laporan');
+    const sch = { id: A.newId(), key, freq: ['daily', 'weekly', 'monthly'].includes(body.freq) ? body.freq : 'monthly', p: String(body.p || 'last_month').slice(0, 20), to, createdBy: user.name, created: now(), lastSent: '' };
+    list.push(sch); kvSet(user.company_id, 'report_schedules', list);
+    audit(user, 'report_schedule', null, null, `Menjadwalkan laporan ${key} (${sch.freq}) ke ${to.join(', ')}`);
+    return { schedule: sch };
+  });
+  on('DELETE', '/api/reports/schedules/:id', true, ({ user, params }) => {
+    needRole(user, 'admin'); notApi(user);
+    kvSet(user.company_id, 'report_schedules', (kvGet(user.company_id, 'report_schedules') || []).filter(s => s.id !== params.id));
+    return { ok: true };
+  });
+  const isDue = (s, d) => {
+    if (d.getHours() < 7) return false;
+    const today = d.toISOString().slice(0, 10);
+    if (s.lastSent && s.lastSent.slice(0, 10) === today) return false;
+    if (s.freq === 'weekly') return d.getDay() === 1;
+    if (s.freq === 'monthly') return d.getDate() === 1;
+    return true;
+  };
+  async function runScheduledReports(at = new Date(), force = false) {
+    const out = { sent: 0, failed: 0 };
+    for (const row of db.prepare("SELECT company_id, v FROM company_kv WHERE k = 'report_schedules'").all()) {
+      const cid = row.company_id, list = JSON.parse(row.v);
+      const due = list.filter(s => force || isDue(s, at));
+      if (!due.length) continue;
+      let cfg; try { cfg = smtpCfg(cid); } catch (_) { continue; }
+      const data = exportData(cid);
+      const co = { ...settingsOf(cid), name: getCompany(cid).name };
+      for (const s of due) {
+        const subject = `Laporan terjadwal · ${co.name}`;
+        try {
+          const r = RV.runReport(data, s.key, { p: s.p });
+          const html = R.emailDocHTML({ co, title: r.title, intro: `${r.sub || ''}\nDikirim otomatis oleh BukuKas.`, html: R.sanitizeDoc(r.html) });
+          await mail.sendMail(cfg, { to: s.to.join(', '), subject: `${r.title} · ${co.name}`, text: `${r.title}\n${r.sub || ''}\n\n${r.csv || ''}`, html });
+          logMail(cid, 'Terjadwal', 'report', null, s.id, s.key, s.to.join(', '), `${r.title} · ${co.name}`);
+          s.lastSent = at.toISOString(); out.sent++;
+        } catch (e) { logMail(cid, 'Terjadwal', 'report', null, s.id, s.key, s.to.join(', '), subject, e); out.failed++; }
+      }
+      kvSet(cid, 'report_schedules', list);
+    }
+    return out;
+  }
+
   /* ---------- Pengguna ---------- */
   on('GET', '/api/users', true, ({ user }) => {
     needRole(user, 'admin');
@@ -627,16 +988,16 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   });
 
   /* ---------- file statis ---------- */
-  const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
+  const MIME = { '.webmanifest': 'application/manifest+json', '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.json': 'application/json' };
   function serveStatic(req, res, pathname) {
     let rel = decodeURIComponent(pathname);
     if (rel === '/' || rel === '') rel = '/index.html';
-    const allowed = rel === '/index.html' || /^\/(css|js)\/[\w\-./]+$/.test(rel);
+    const allowed = ['/index.html', '/manifest.webmanifest', '/sw.js', '/icon.svg'].includes(rel) || /^\/(css|js)\/[\w\-./]+$/.test(rel);
     const file = path.normalize(path.join(ROOT, rel));
     if (!allowed || !file.startsWith(ROOT + path.sep) || rel.includes('..')) { res.writeHead(404); return res.end('Tidak ditemukan'); }
     fs.readFile(file, (err, buf) => {
       if (err) { res.writeHead(404); return res.end('Tidak ditemukan'); }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff', ...(rel === '/sw.js' ? { 'Service-Worker-Allowed': '/' } : {}) });
       res.end(buf);
     });
   }
@@ -659,6 +1020,11 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     if (pm && (req.method === 'GET' || req.method === 'HEAD')) {
       try { return publicDoc(req, res, decodeURIComponent(pm[1])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
     }
+    const pp = url.pathname.match(/^\/p\/([^/]+)\/pay$/);
+    if (pp && req.method === 'POST') {
+      req.resume();
+      try { return await createPayment(req, res, decodeURIComponent(pp[1])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
+    }
     if (!url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
       return serveStatic(req, res, url.pathname);
@@ -671,12 +1037,16 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
       const params = Object.fromEntries(Object.entries(url.pathname.match(route.re).groups || {}).map(([k, v]) => [k, decodeURIComponent(v)]));
       const token = A.parseCookies(req.headers.cookie)[A.COOKIE];
       let user = null;
-      if (route.auth) { user = A.sessionUser(db, token); if (!user) throw new HttpError(401, 'Sesi berakhir, silakan masuk lagi'); }
+      if (route.auth) {
+        user = A.sessionUser(db, token) || apiKeyUser(req);
+        if (!user) throw new HttpError(401, 'Sesi berakhir, silakan masuk lagi');
+        if (user.apiKey && /^\/api\/(me|users|audit|backups|company|email\/settings)(\/|$)/.test(url.pathname) && !(req.method === 'GET' && url.pathname === '/api/me')) throw new HttpError(403, 'Tidak tersedia untuk API key');
+      }
       const body = req.method === 'GET' ? {} : await readBody(req);
       const ip = req.socket.remoteAddress || '';
       let override = null;
       try { override = req.headers['x-close-override'] ? decodeURIComponent(String(req.headers['x-close-override'])) : null; } catch (_) { override = null; }
-      const ctx = { override, closeOk: false };
+      const ctx = { override, closeOk: false, changes: [] };
       const out = await route.fn({ req, res, user, params, body, query: url.searchParams, token, ip, ctx });
       if (out && out[RAW]) { res.writeHead(out.status, { 'X-Content-Type-Options': 'nosniff', ...out.headers }); return res.end(out.body); }
       send(200, out);
@@ -688,7 +1058,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
 
   const server = http.createServer((req, res) => { handle(req, res); });
   server.on('close', () => { clearInterval(purgeTimer); if (hourly) clearInterval(hourly); if (bootTimer) clearTimeout(bootTimer); try { db.close(); } catch (_) { /* abaikan */ } });
-  return { server, db, runAutoReminders, autoSnapshots };
+  return { server, db, runAutoReminders, autoSnapshots, runScheduledReports };
 }
 
 if (require.main === module) {

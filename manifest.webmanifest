@@ -1,0 +1,17 @@
+{
+  "name": "BukuKas · Akuntansi Online",
+  "short_name": "BukuKas",
+  "lang": "id",
+  "start_url": "./#/dashboard",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f6f8",
+  "theme_color": "#0e7a4f",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Pengeluaran", "url": "./#/expenses" },
+    { "name": "Kasir (POS)", "url": "./#/pos" }
+  ]
+}

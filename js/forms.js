@@ -3,11 +3,12 @@
    Formulir transaksi & master data
    ========================================================= */
 function openTxn(type, id, preset = {}) {
-  if (['invoice', 'salesReceipt', 'estimate', 'creditMemo'].includes(type)) return openSalesForm(type, id, preset);
+  if (['invoice', 'salesReceipt', 'estimate', 'creditMemo', 'salesOrder'].includes(type)) return openSalesForm(type, id, preset);
   if (['bill', 'expense', 'deposit', 'purchaseOrder', 'vendorCredit'].includes(type)) return openPurchaseForm(type, id, preset);
   if (type === 'payment' || type === 'billPayment') return openPaymentForm(type, id, preset);
   if (type === 'journal') return openJournalForm(id, preset);
   if (type === 'transfer') return openTransferForm(id, preset);
+  if (OPEN_EXT[type]) return OPEN_EXT[type](id, preset);
 }
 const firstBank = () => (DB.accounts.find(a => a.type === 'bank' && a.active !== false) || {}).id || '';
 const TERMS = [[0, 'Bayar saat diterima'], [7, 'Net 7'], [14, 'Net 14'], [30, 'Net 30'], [45, 'Net 45'], [60, 'Net 60']];
@@ -22,6 +23,8 @@ function reconBanner(type, id) {
   if (fed) parts.push(`Cocok dengan mutasi bank ${fmtDate(fed.date)}: <i>${esc(fed.desc)}</i>`);
   if (doc && isClosedDate(doc.date)) parts.push(`${icon('lock', 14)} Periode ini sudah <b>ditutup</b> per ${fmtDateLong(closeDate())}.`);
   if (doc?.recurringId) { const r = byId('recurring', doc.recurringId); parts.push(`${icon('repeat', 14)} Dibuat dari transaksi berulang${r ? ` <a href="#/recurring">${esc(r.name)}</a>` : ''}.`); }
+  if (doc?.soId) { const e = getTxn('salesOrder', doc.soId); if (e) parts.push(`Dari <a href="#" data-open="salesOrder" data-id="${e.id}">Pesanan Penjualan ${esc(e.number)}</a>.`); }
+  if (type === 'delivery' && doc?.invoiceId) { const i = getTxn('invoice', doc.invoiceId); if (i) parts.push(`Sudah difakturkan: <a href="#" data-open="invoice" data-id="${i.id}">Faktur ${esc(i.number)}</a>.`); }
   if (doc?.estimateId) { const e = getTxn('estimate', doc.estimateId); if (e) parts.push(`Dibuat dari <a href="#" data-open="estimate" data-id="${e.id}">Penawaran ${esc(e.number)}</a>.`); }
   if (doc?.poId) { const e = getTxn('purchaseOrder', doc.poId); if (e) parts.push(`Dibuat dari <a href="#" data-open="purchaseOrder" data-id="${e.id}">Pesanan Pembelian ${esc(e.number)}</a>.`); }
   if (type === 'estimate' && doc?.invoiceId) { const i = getTxn('invoice', doc.invoiceId); if (i) parts.push(`Sudah dijadikan <a href="#" data-open="invoice" data-id="${i.id}">Faktur ${esc(i.number)}</a>.`); }
@@ -45,6 +48,7 @@ function unlinkOps(type, doc) {
   const ops = DB.bankLines.filter(l => l.txnKey === key).map(l => ({ coll: 'bankLines', data: Object.assign({}, l, { status: 'review', txnKey: '', category: '' }) }));
   if (type === 'invoice' && doc.estimateId) { const e = getTxn('estimate', doc.estimateId); if (e && e.invoiceId === doc.id) ops.push({ coll: 'estimates', data: Object.assign({}, e, { status: 'accepted', invoiceId: '' }) }); }
   if (type === 'bill' && doc.poId) { const e = getTxn('purchaseOrder', doc.poId); if (e && e.billId === doc.id) ops.push({ coll: 'purchaseOrders', data: Object.assign({}, e, { status: 'open', billId: '' }) }); }
+  for (const x of extFor(type)) if (x.unlink) ops.push(...(x.unlink(type, doc) || []));
   return ops;
 }
 async function handleDelete(m, type, id) {
@@ -95,6 +99,7 @@ function bindMore(m, type, id, doc) {
   on('share', () => copyShareLink(type, id));
   on('recur', () => { m.close(); openRecurringForm(null, { type, template: templateFrom(type, getTxn(type, id)), name: `${TXN_TYPES[type].label} ${partyName(null, doc.customerId || doc.vendorId || doc.payeeId) || ''}`.trim() }); });
   on('copy', () => { m.close(); const t = templateFrom(type, getTxn(type, id)); openTxn(type, null, { _doc: t }); });
+  on('history', () => openHistory(COLLECTION[type], id));
 }
 
 /* ---------- Pelanggan / pemasok: pilihan + tambah baru ---------- */
@@ -184,14 +189,16 @@ function bindAttach(root, list) {
 /* ---------- Penerapan kredit (nota kredit / kredit pemasok) ke dokumen terbuka ---------- */
 function applyTable(kind, partyId, cur, srcDoc, preselect) {
   const isC = kind === 'customer';
-  const list = isC ? DB.invoices.filter(d => d.customerId === partyId) : DB.bills.filter(d => d.vendorId === partyId);
+  const list = isC ? DB.invoices.filter(d => d.customerId === partyId) : DB.bills.filter(d => d.vendorId === partyId && (billApproved(d) || (srcDoc?.applied || []).some(a => a.docId === d.id)));
+  const pending = isC ? 0 : DB.bills.filter(d => d.vendorId === partyId && !billApproved(d) && billBalance(d) > 0).length;
   const mine = Object.fromEntries((srcDoc?.applied || []).map(a => [a.docId, num(a.amount)]));
   const rows = list.filter(d => curOf(d) === cur).map(d => {
     const open = round2((isC ? invoiceBalance(d) : billBalance(d)) + (mine[d.id] || 0));
     return { d, open, cur: mine[d.id] || 0 };
   }).filter(x => x.open > 0.004).sort((a, b) => a.d.date.localeCompare(b.d.date));
-  if (!rows.length) return `<div class="empty sm">Tidak ada ${isC ? 'faktur' : 'tagihan'} terbuka${partyId ? '' : ' — pilih ' + (isC ? 'pelanggan' : 'pemasok')} untuk menerapkan kredit. Sisa kredit dapat diterapkan nanti.</div>`;
-  return `<table class="table"><thead><tr><th style="width:40px"></th><th>${isC ? 'Faktur' : 'Tagihan'}</th><th>Jatuh tempo</th><th class="num">Saldo terbuka</th><th class="num" style="width:180px">Terapkan</th></tr></thead><tbody>
+  const pendNote = pending ? `<div class="alert warn">${pending} tagihan menunggu persetujuan dan belum dapat dibayar.</div>` : '';
+  if (!rows.length) return pendNote + `<div class="empty sm">Tidak ada ${isC ? 'faktur' : 'tagihan'} terbuka${partyId ? '' : ' — pilih ' + (isC ? 'pelanggan' : 'pemasok')} untuk menerapkan kredit. Sisa kredit dapat diterapkan nanti.</div>`;
+  return pendNote + `<table class="table"><thead><tr><th style="width:40px"></th><th>${isC ? 'Faktur' : 'Tagihan'}</th><th>Jatuh tempo</th><th class="num">Saldo terbuka</th><th class="num" style="width:180px">Terapkan</th></tr></thead><tbody>
     ${rows.map(r => { const v = r.cur || (preselect === r.d.id ? r.open : 0); return `<tr><td><input type="checkbox" data-chk="${r.d.id}" ${v ? 'checked' : ''}></td><td>#${esc(r.d.number || '—')} <span class="muted">(${fmtDate(r.d.date)})</span></td><td>${fmtDate(r.d.dueDate)}</td><td class="num">${moneyC(r.open, cur)}</td><td class="num"><input class="input num" type="number" step="any" min="0" data-pay="${r.d.id}" data-open="${r.open}" value="${v || ''}"></td></tr>`; }).join('')}</tbody></table>`;
 }
 function bindApplyTable(box, onChange, capFn) {
@@ -213,7 +220,7 @@ function openSalesForm(type, id, preset = {}) {
   const isNew = !id;
   const src = id ? getTxn(type, id) : null;
   if (id && !src) { toast('Transaksi tidak ditemukan', 'err'); return; }
-  const isInv = type === 'invoice', isEst = type === 'estimate', isCM = type === 'creditMemo', isSR = type === 'salesReceipt';
+  const isInv = type === 'invoice', isEst = type === 'estimate', isCM = type === 'creditMemo', isSR = type === 'salesReceipt', isSO = type === 'salesOrder';
   const defaults = {
     number: nextNumber(type), date: todayISO(), customerId: preset.customerId || '', taxRate: DB.company.taxRate,
     discountPct: 0, lines: [], note: isEst ? 'Penawaran ini berlaku sampai tanggal yang tercantum.' : isCM ? '' : DB.company.invoiceNote, memo: '', terms: DB.company.defaultTerms,
@@ -224,14 +231,18 @@ function openSalesForm(type, id, preset = {}) {
   if (isNew && doc.customerId && !preset._doc) { const c = getCustomer(doc.customerId); if (c) { doc.email = c.email; doc.billAddr = c.address; doc.terms = c.terms ?? doc.terms; doc.currency = c.currency || HOME_CUR; if (doc.currency !== HOME_CUR) doc.fxRate = curRate(doc.currency); } }
   if (isInv && !doc.dueDate) doc.dueDate = addDays(doc.date, num(doc.terms));
   if (isEst && !doc.expiryDate) doc.expiryDate = addDays(doc.date, num(DB.company.estimateDays) || 14);
+  if (isSO && !doc.shipDate) doc.shipDate = addDays(doc.date, 3);
+  if (isNew && preset.soId) doc.soId = preset.soId;
+  if (isNew && preset.deliveryIds) doc.deliveryIds = preset.deliveryIds;
+  const soProg = isSO && src ? soProgress(src) : null;
   while (doc.lines.length < 2) doc.lines.push({ itemId: '', desc: '', qty: 1, rate: 0, taxable: true });
   const paid = isInv && !isNew ? paidOn('invoice', id) : 0;
   const itemsOpt = sel => `<option value="">—</option>` + activeOnly(DB.items, sel).map(it => `<option value="${it.id}" ${it.id === sel ? 'selected' : ''}>${esc(it.name)}</option>`).join('') + `<option value="__new">+ Tambah produk/layanan</option>`;
   const lineRow = (l, i) => `<tr data-line>
-      <td class="ln">${i + 1}</td>
+      <td class="ln">${i + 1}${lineMeta(l)}</td>
       <td><select class="input" name="itemId">${itemsOpt(l.itemId)}</select></td>
       <td><input class="input" name="desc" value="${esc(l.desc)}"></td>
-      <td class="num"><input class="input num" type="number" step="any" name="qty" value="${l.qty ?? 1}"></td>
+      <td class="num"><input class="input num" type="number" step="any" name="qty" value="${l.qty ?? 1}">${soProg && soProg[i] ? `<div class="muted small" title="Dikirim / difakturkan">${_nf.format(soProg[i].delivered)} / ${_nf.format(soProg[i].invoiced)}</div>` : l.noStock ? '<div class="muted small" title="Stok sudah dikurangi lewat surat jalan">sudah dikirim</div>' : ''}</td>
       <td class="num"><input class="input num" type="number" step="any" name="rate" value="${l.rate ?? 0}"></td>
       <td class="num amt">${money(num(l.qty) * num(l.rate), false)}</td>
       <td class="center"><input type="checkbox" name="taxable" ${l.taxable ? 'checked' : ''} title="Kena pajak"></td>
@@ -242,6 +253,7 @@ function openSalesForm(type, id, preset = {}) {
     salesReceipt: { date: 'Tanggal', no: 'No. Kuitansi', big: 'JUMLAH', note: 'Pesan pada kuitansi' },
     estimate: { date: 'Tanggal penawaran', no: 'No. Penawaran', big: 'TOTAL PENAWARAN', note: 'Pesan pada penawaran' },
     creditMemo: { date: 'Tanggal nota kredit', no: 'No. Nota Kredit', big: 'SISA KREDIT', note: 'Pesan pada nota kredit' },
+    salesOrder: { date: 'Tanggal pesanan', no: 'No. Pesanan', big: 'TOTAL PESANAN', note: 'Pesan pada pesanan' },
   }[type];
   const fpField = isInv ? field('No. Faktur Pajak (NSFP)', `<div class="input-group"><input class="input" name="fpNumber" value="${esc(doc.fpNumber || '')}" placeholder="010.000-26.00000001"><button class="btn sm" type="button" data-nsfp title="Ambil nomor berikutnya dari rentang NSFP">Ambil</button></div>`) : '';
   const body = `<form class="txn-form" onsubmit="return false">${reconBanner(type, id)}
@@ -249,7 +261,8 @@ function openSalesForm(type, id, preset = {}) {
       <div class="grid g4">
         ${field('Pelanggan', partySelect('customerId', 'customer', doc.customerId))}
         ${field('Email pelanggan', `<input class="input" name="email" value="${esc(doc.email)}" placeholder="Pisahkan dengan koma">`)}
-        ${isEst ? field('Status', `<select class="input" name="status">${Object.entries(ESTIMATE_STATUS).map(([k, v]) => `<option value="${k}" ${doc.status === k ? 'selected' : ''} ${k === 'invoiced' && !doc.invoiceId ? 'disabled' : ''}>${v}</option>`).join('')}</select>`) : '<div></div>'}
+        ${isEst ? field('Status', `<select class="input" name="status">${Object.entries(ESTIMATE_STATUS).map(([k, v]) => `<option value="${k}" ${doc.status === k ? 'selected' : ''} ${k === 'invoiced' && !doc.invoiceId ? 'disabled' : ''}>${v}</option>`).join('')}</select>`) :
+        isSO ? field('Status', `<div class="input-group">${src ? statusPill(soStatus(src)) : statusPill({ key: 'open', label: SO_STATUS.open })}<label class="check"><input type="checkbox" name="soClosed" ${doc.status === 'closed' ? 'checked' : ''}> Tutup pesanan</label></div>`) : '<div></div>'}
       </div>
       <div class="balance-box"><span>${L.big}</span><strong data-bigtotal>Rp 0</strong></div>
     </div>
@@ -260,11 +273,12 @@ function openSalesForm(type, id, preset = {}) {
       ${field(L.date, `<input class="input" type="date" name="date" value="${doc.date}">`)}
       ${isInv ? field('Jatuh tempo', `<input class="input" type="date" name="dueDate" value="${doc.dueDate}">`) :
       isEst ? field('Berlaku sampai', `<input class="input" type="date" name="expiryDate" value="${doc.expiryDate}">`) :
+      isSO ? field('Tanggal kirim', `<input class="input" type="date" name="shipDate" value="${doc.shipDate}">`) :
       isSR ? field('Setor ke', `<select class="input" name="depositAcct">${acctOptions(doc.depositAcct, isPayAcct, null)}</select>`) : '<div></div>'}
     </div>
     <div class="grid g5">
       ${field(L.no, `<input class="input" name="number" value="${esc(doc.number)}">`)}
-      ${fpField}${curFields(doc)}${classFields(doc)}
+      ${fpField}${curFields(doc)}${classFields(doc)}${formExtFields(type, doc)}
     </div>
     <table class="table lines">
       <thead><tr><th class="ln">#</th><th style="width:22%">Produk/Layanan</th><th>Deskripsi</th><th class="num" style="width:90px">Kuantitas</th><th class="num" style="width:150px">Harga</th><th class="num" style="width:150px">Jumlah</th><th class="center" style="width:60px">Pajak</th><th style="width:40px"></th></tr></thead>
@@ -289,17 +303,19 @@ function openSalesForm(type, id, preset = {}) {
     </div>
     ${isCM ? `<h3 class="section-title">Terapkan ke faktur</h3><div data-apply></div>` : ''}
   </form>`;
-  const canEmail = isInv || isEst || isCM || isSR;
+  const canEmail = isInv || isEst || isCM || isSR || isSO;
   const extra = !isNew ? (isInv && invoiceBalance(src) > 0 ? `<button class="btn ghost" data-act="receive">Terima pembayaran</button>` : '') +
     (isEst && doc.status !== 'invoiced' ? `<button class="btn ghost" data-act="to-invoice">Buat faktur</button>` : '') +
-    moreMenu([['print', 'Cetak / PDF'], canEmail && ['email', 'Kirim lewat email'], isInv && isRemote() && ['share', 'Salin tautan pembayaran'], (isInv || isSR) && ['recur', 'Jadikan berulang'], ['copy', 'Duplikat']]) : '';
+    (isSO && doc.status !== 'closed' && soProg.some(x => x.delivered < x.ordered) ? `<button class="btn ghost" data-act="to-delivery">Buat surat jalan</button>` : '') +
+    (isSO && doc.status !== 'closed' && soProg.some(x => x.invoiced < x.ordered) ? `<button class="btn ghost" data-act="so-invoice">Buat faktur</button>` : '') +
+    moreMenu([['print', 'Cetak / PDF'], canEmail && ['email', 'Kirim lewat email'], isInv && isRemote() && ['share', 'Salin tautan pembayaran'], (isInv || isSR) && ['recur', 'Jadikan berulang'], ['copy', 'Duplikat'], ['history', 'Riwayat perubahan']]) : '';
   const m = openModal({ title: TXN_TYPES[type].label + (isNew ? '' : ' ' + esc(doc.number)), size: 'full', body, footer: txnFooter(isNew, extra) });
   const f = $('form', m.el), tb = $('[data-lines]', f), applyBox = $('[data-apply]', f);
   const getAtt = bindAttach(f, doc.attachments);
   const renumber = () => $$('tr[data-line]', tb).forEach((tr, i) => $('.ln', tr).textContent = i + 1);
   const collectLines = () => $$('tr[data-line]', tb).map(tr => ({
     itemId: $('[name=itemId]', tr).value, desc: $('[name=desc]', tr).value.trim(),
-    qty: num($('[name=qty]', tr).value), rate: num($('[name=rate]', tr).value), taxable: $('[name=taxable]', tr).checked
+    qty: num($('[name=qty]', tr).value), rate: num($('[name=rate]', tr).value), taxable: $('[name=taxable]', tr).checked, ...readLineMeta(tr)
   }));
   const recalc = () => {
     const cur = formCur(f), M = v => moneyC(v, cur);
@@ -343,6 +359,7 @@ function openSalesForm(type, id, preset = {}) {
     if (e.target.closest('[data-nsfp]')) { const n = nextNSFP(id); if (n) f.fpNumber.value = n; else toast('Rentang NSFP belum diatur atau sudah habis (Pengaturan › Pajak)', 'err'); }
   });
   bindCur(f, () => { drawApply(); recalc(); });
+  formExtBind(type, { f, m, doc, isNew, recalc, addLine: l => { const empty = $$('tr[data-line]', tb).find(tr => !$('[name=itemId]', tr).value && !$('[name=desc]', tr).value && !num($('[name=rate]', tr).value)); const html = lineRow(Object.assign({ qty: 1, rate: 0, taxable: true }, l), 0); if (empty) empty.outerHTML = html; else tb.insertAdjacentHTML('beforeend', html); renumber(); recalc(); } });
   bindPartyNew(f, s => {
     const c = getCustomer(s.value); if (!c) return;
     f.email.value = c.email || ''; f.billAddr.value = c.address || '';
@@ -364,6 +381,8 @@ function openSalesForm(type, id, preset = {}) {
     if (rcv) rcv.onclick = () => { m.close(); openPaymentForm('payment', null, { customerId: doc.customerId, docId: id }); };
     const ti = $('[data-act=to-invoice]', m.el);
     if (ti) ti.onclick = () => { m.close(); convertEstimate(id); };
+    const td = $('[data-act=to-delivery]', m.el); if (td) td.onclick = () => { m.close(); openDeliveryForm(null, { soId: id }); };
+    const si = $('[data-act=so-invoice]', m.el); if (si) si.onclick = () => { m.close(); convertSO(id); };
   }
   bindSave(m, type, () => {
     const d = formData(f);
@@ -376,6 +395,8 @@ function openSalesForm(type, id, preset = {}) {
     });
     if (!src && preset._doc) { delete out.id; delete out.dueDate; delete out.expiryDate; }
     if (isNew && doc.estimateId) out.estimateId = doc.estimateId;
+    if (isNew && doc.soId) out.soId = doc.soId;
+    if (isNew && doc.deliveryIds) out.deliveryIds = doc.deliveryIds;
     if (!readCur(f, out)) return null;
     readClassFields(f, out);
     if (isInv) {
@@ -384,13 +405,16 @@ function openSalesForm(type, id, preset = {}) {
       if (!isNew && round2(salesTotals(out).total) < paid) { toast('Total faktur tidak boleh lebih kecil dari pembayaran yang sudah diterima', 'err'); return null; }
     } else if (isSR) { out.method = d.method; out.depositAcct = d.depositAcct; }
     else if (isEst) { out.expiryDate = d.expiryDate; out.status = d.status || 'pending'; }
+    else if (isSO) { out.shipDate = d.shipDate; out.status = d.soClosed ? 'closed' : 'open'; }
     else if (isCM) {
       out.applied = readApplied(applyBox);
       if (sum(out.applied, a => a.amount) > salesTotals(out).total + 0.004) { toast('Jumlah yang diterapkan melebihi total nota kredit', 'err'); return null; }
     }
+    if (!formExtRead(type, f, out, doc)) return null;
     return out;
   }, () => openSalesForm(type, null, {}), {
     after: async saved => {
+      await formExtAfter(type, saved, isNew, src);
       if (type === 'invoice' && isNew && saved.estimateId) {
         const e = getTxn('estimate', saved.estimateId);
         if (e) await putRecord('estimates', Object.assign({}, e, { status: 'invoiced', invoiceId: saved.id }));
@@ -447,14 +471,14 @@ function openPurchaseForm(type, id, preset = {}) {
       if (list.length) h += `<optgroup label="${esc(t.label)}">` + list.map(a => `<option value="a:${a.id}" ${'a:' + a.id === sel ? 'selected' : ''}>${esc(acctLabel(a))}</option>`).join('') + '</optgroup>';
     }
     if (!isDep) {
-      const items = activeOnly(DB.items, l.itemId).filter(i => i.type !== 'service' || 'i:' + i.id === sel);
+      const items = activeOnly(DB.items, l.itemId).filter(i => !['service', 'bundle'].includes(i.type) || 'i:' + i.id === sel);
       if (items.length) h += `<optgroup label="Produk (stok/barang)">` + items.map(i => `<option value="i:${i.id}" ${'i:' + i.id === sel ? 'selected' : ''}>${esc(i.name)}</option>`).join('') + '</optgroup>';
     }
     return h;
   };
   const showTax = !isDep;
   const lineRow = (l, i) => `<tr data-line>
-      <td class="ln">${i + 1}</td>
+      <td class="ln">${i + 1}${lineMeta(l)}</td>
       <td><select class="input" name="ref">${refOpts(l)}</select></td>
       <td><input class="input" name="desc" value="${esc(l.desc)}"></td>
       <td class="num"><input class="input num" type="number" step="any" name="qty" value="${l.qty ?? 1}"></td>
@@ -501,7 +525,7 @@ function openPurchaseForm(type, id, preset = {}) {
       <div class="balance-box"><span>${bigLabel}</span><strong data-bigtotal>Rp 0</strong></div>
     </div>
     <div class="grid g5">${headFields}</div>
-    <div class="grid g5">${curFields(doc)}${classFields(doc)}${pphSel}</div>
+    <div class="grid g5">${curFields(doc)}${classFields(doc)}${pphSel}${formExtFields(type, doc)}</div>
     <h3 class="section-title">${isDep ? 'Rincian setoran' : 'Rincian kategori / item'}</h3>
     <table class="table lines">
       <thead><tr><th class="ln">#</th><th style="width:28%">${isDep ? 'Akun' : 'Kategori / Produk'}</th><th>Deskripsi</th><th class="num" style="width:90px">Kuantitas</th><th class="num" style="width:150px">Harga</th><th class="num" style="width:150px">Jumlah</th>${showTax ? '<th class="center" style="width:60px" title="Kena PPN Masukan">PPN</th>' : ''}<th style="width:40px"></th></tr></thead>
@@ -524,13 +548,13 @@ function openPurchaseForm(type, id, preset = {}) {
   const paid = isBill && !isNew ? paidOn('bill', id) : 0;
   const extra = !isNew ? (isBill && billBalance(src) > 0 ? `<button class="btn ghost" data-act="pay">Bayar tagihan</button>` : '') +
     (isPO && doc.status !== 'closed' ? `<button class="btn ghost" data-act="to-bill">Buat tagihan</button>` : '') +
-    moreMenu([isPO && ['print', 'Cetak / PDF'], isPO && ['email', 'Kirim ke pemasok'], ['bill', 'expense', 'deposit'].includes(type) && ['recur', 'Jadikan berulang'], ['copy', 'Duplikat']]) : '';
+    moreMenu([isPO && ['print', 'Cetak / PDF'], isPO && ['email', 'Kirim ke pemasok'], ['bill', 'expense', 'deposit'].includes(type) && ['recur', 'Jadikan berulang'], ['copy', 'Duplikat'], ['history', 'Riwayat perubahan']]) : '';
   const m = openModal({ title: TXN_TYPES[type].label + (isNew ? '' : ' ' + esc(doc.number || '')), size: 'full', body, footer: txnFooter(isNew, extra) });
   const f = $('form', m.el), tb = $('[data-lines]', f), applyBox = $('[data-apply]', f);
   const getAtt = bindAttach(f, doc.attachments);
   const collectLines = () => $$('tr[data-line]', tb).map(tr => {
     const ref = $('[name=ref]', tr).value;
-    const l = { acct: ref.startsWith('a:') ? ref.slice(2) : '', itemId: ref.startsWith('i:') ? ref.slice(2) : '', desc: $('[name=desc]', tr).value.trim(), qty: num($('[name=qty]', tr).value), rate: num($('[name=rate]', tr).value) };
+    const l = { acct: ref.startsWith('a:') ? ref.slice(2) : '', itemId: ref.startsWith('i:') ? ref.slice(2) : '', desc: $('[name=desc]', tr).value.trim(), qty: num($('[name=qty]', tr).value), rate: num($('[name=rate]', tr).value), ...readLineMeta(tr) };
     const tx = $('[name=taxable]', tr); if (tx && tx.checked) l.taxable = true;
     return l;
   });
@@ -570,6 +594,7 @@ function openPurchaseForm(type, id, preset = {}) {
     if (d) { if ($$('tr[data-line]', tb).length > 1) d.closest('tr').remove(); renumber(); recalc(); }
   });
   bindCur(f, () => { drawApply(); recalc(); });
+  formExtBind(type, { f, m, doc, isNew, recalc });
   if (vendorDoc) {
     bindPartyNew(f, s => {
       const v = getVendor(s.value); if (!v) return;
@@ -619,9 +644,11 @@ function openPurchaseForm(type, id, preset = {}) {
       Object.assign(out, { payeeType: pt || '', payeeId: pid || '' });
       if (isDep) out.depositAcct = d.depositAcct; else { out.payAcct = d.payAcct; out.method = d.method; }
     }
+    if (!formExtRead(type, f, out, doc)) return null;
     return out;
   }, () => openPurchaseForm(type, null, {}), {
     after: async saved => {
+      await formExtAfter(type, saved, isNew, src);
       if (isBill && isNew && saved.poId) {
         const po = getTxn('purchaseOrder', saved.poId);
         if (po) await putRecord('purchaseOrders', Object.assign({}, po, { status: 'closed', billId: saved.id }));
@@ -778,7 +805,7 @@ function openJournalForm(id, preset = {}) {
     <div class="line-actions"><button class="btn sm" type="button" data-add-line>Tambah baris</button></div>
     <div class="txn-bottom"><div class="notes">${field('Memo', `<textarea class="input" name="memo" rows="2">${esc(doc.memo)}</textarea>`)}${attachBox()}</div></div>
   </form>`;
-  const m = openModal({ title: 'Jurnal Umum' + (isNew ? '' : ' ' + esc(doc.number)), size: 'full', body, footer: txnFooter(isNew, !isNew ? moreMenu([['recur', 'Jadikan berulang'], ['copy', 'Duplikat']]) : '') });
+  const m = openModal({ title: 'Jurnal Umum' + (isNew ? '' : ' ' + esc(doc.number)), size: 'full', body, footer: txnFooter(isNew, !isNew ? moreMenu([['recur', 'Jadikan berulang'], ['copy', 'Duplikat'], ['history', 'Riwayat perubahan']]) : '') });
   const f = $('form', m.el), tb = $('[data-lines]', f);
   const getAtt = bindAttach(f, doc.attachments);
   const srcLines = doc.lines;
@@ -860,7 +887,8 @@ function openContactForm(kind, id, onSaved) {
     ${field('Email', `<input class="input" type="email" name="email" value="${esc(c.email)}">`)}
     ${field('Telepon', `<input class="input" name="phone" value="${esc(c.phone)}">`)}
     ${field('Alamat', `<textarea class="input" name="address" rows="3">${esc(c.address)}</textarea>`, 'span2')}
-    ${field('NPWP', `<input class="input" name="npwp" value="${esc(c.npwp)}">`)}
+    ${field('NPWP (16 digit)', `<input class="input" name="npwp" value="${esc(c.npwp)}">`)}
+    ${kind === 'customer' ? field('NIK (bila tanpa NPWP)', `<input class="input" name="nik" value="${esc(c.nik || '')}">`) + field('NITKU (opsional)', `<input class="input" name="nitku" value="${esc(c.nitku || '')}" placeholder="NPWP + 6 digit kode tempat usaha">`) : ''}
     ${field('Syarat pembayaran', `<select class="input" name="terms">${TERMS.map(([d, l]) => `<option value="${d}" ${+c.terms === d ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
     ${companyCurrencies().length > 1 || (c.currency && c.currency !== HOME_CUR) ? field('Mata uang', `<select class="input" name="currency">${[...new Set([...companyCurrencies(), c.currency || HOME_CUR])].map(x => `<option ${x === (c.currency || HOME_CUR) ? 'selected' : ''}>${x}</option>`).join('')}</select>`) : ''}
     ${field('Catatan', `<textarea class="input" name="notes" rows="2">${esc(c.notes)}</textarea>`, 'span2')}
@@ -873,6 +901,7 @@ function openContactForm(kind, id, onSaved) {
     if (!d.name.trim()) { toast('Nama wajib diisi', 'err'); f.name.focus(); return; }
     if (DB[coll].some(x => x.name.toLowerCase() === d.name.trim().toLowerCase() && x.id !== id)) { toast('Nama sudah digunakan', 'err'); return; }
     let out = Object.assign({}, src || { id: uid() }, { name: d.name.trim(), company: d.company, email: d.email, phone: d.phone, address: d.address, npwp: d.npwp, terms: num(d.terms), notes: d.notes, active: src ? d.active : true });
+    if (kind === 'customer') Object.assign(out, { nik: (d.nik || '').trim(), nitku: (d.nitku || '').trim() });
     if (d.currency) out.currency = d.currency;
     try { out = await putRecord(coll, out); } catch (e) { toast(errMsg(e), 'err'); return; }
     toast(label + ' tersimpan'); m.close();
@@ -884,7 +913,7 @@ function openItemForm(id, onSaved) {
   const src = id ? getItem(id) : null;
   const it = src ? { ...src } : { name: '', sku: '', type: 'service', desc: '', price: 0, cost: 0, incomeAcct: sysAcct('income')?.id, expenseAcct: sysAcct('cogs')?.id, qtyStart: 0, taxable: true, active: true };
   const body = `<form onsubmit="return false" class="grid g2">
-    ${field('Jenis', `<select class="input" name="type"><option value="inventory" ${it.type === 'inventory' ? 'selected' : ''}>Persediaan (stok dilacak)</option><option value="noninventory" ${it.type === 'noninventory' ? 'selected' : ''}>Non-persediaan</option><option value="service" ${it.type === 'service' ? 'selected' : ''}>Jasa / Layanan</option></select>`, 'span2')}
+    ${field('Jenis', `<select class="input" name="type"><option value="inventory" ${it.type === 'inventory' ? 'selected' : ''}>Persediaan (stok dilacak)</option><option value="noninventory" ${it.type === 'noninventory' ? 'selected' : ''}>Non-persediaan</option><option value="service" ${it.type === 'service' ? 'selected' : ''}>Jasa / Layanan</option><option value="bundle" ${it.type === 'bundle' ? 'selected' : ''}>Paket / rakitan (terdiri dari beberapa produk)</option></select>`, 'span2')}
     ${field('Nama *', `<input class="input" name="name" value="${esc(it.name)}">`)}
     ${field('SKU / Kode', `<input class="input" name="sku" value="${esc(it.sku)}">`)}
     ${field('Deskripsi penjualan', `<textarea class="input" name="desc" rows="2">${esc(it.desc)}</textarea>`, 'span2')}
@@ -893,18 +922,28 @@ function openItemForm(id, onSaved) {
     ${field('Harga beli / HPP per unit', `<input class="input num" type="number" step="any" name="cost" value="${it.cost}">`)}
     ${field('Akun beban / HPP', `<select class="input" name="expenseAcct">${acctOptions(it.expenseAcct, a => ['cogs', 'expense', 'oe'].includes(a.type), null)}</select>`)}
     <div data-inv class="span2 grid g2" style="padding:0">${field('Stok awal', `<input class="input num" type="number" step="any" name="qtyStart" value="${it.qtyStart}" ${src && src.type === 'inventory' ? '' : ''}>`)}
-      <div class="muted small" style="align-self:end;padding-bottom:10px">${src && src.type === 'inventory' ? 'Stok saat ini: <b>' + qtyOnHand(src) + '</b>' : 'Nilai stok awal sebaiknya dicatat lewat jurnal saldo awal.'}</div></div>
+      <div class="muted small" style="align-self:end;padding-bottom:10px">${src && src.type === 'inventory' ? 'Stok saat ini: <b>' + qtyOnHand(src) + '</b>' + (DB.warehouses.length > 1 ? ' (stok awal masuk ke ' + esc(whName(defaultWh())) + ')' : '') : 'Nilai stok awal sebaiknya dicatat lewat jurnal saldo awal.'}</div>
+      ${field('Stok minimum (titik pesan ulang)', `<input class="input num" type="number" step="any" min="0" name="reorder" value="${num(it.reorder) || ''}" placeholder="5">`)}<div></div></div>
+    <div data-bundle class="span2">${bundleEditor(it)}</div>
+    ${field('Kode barang/jasa Coretax', `<input class="input" name="coretaxCode" value="${esc(it.coretaxCode || '')}" placeholder="mis. 000000">`)}
+    ${field('Satuan (Coretax)', `<input class="input" name="unit" value="${esc(it.unit || '')}" placeholder="UM.0018 (Pcs)">`)}
     <label class="check"><input type="checkbox" name="taxable" ${it.taxable !== false ? 'checked' : ''}> Kena pajak (${esc(DB.company.taxName)})</label>
     ${src ? `<label class="check"><input type="checkbox" name="active" ${it.active !== false ? 'checked' : ''}> Aktif</label>` : ''}
   </form>`;
   const m = openModal({ title: src ? 'Ubah produk/layanan' : 'Produk/layanan baru', size: 'lg', body, footer: `<button class="btn" data-close>Batal</button><button class="btn primary" data-ok>Simpan</button>` });
   const f = $('form', m.el);
-  const sync = () => $('[data-inv]', f).style.display = f.type.value === 'inventory' ? '' : 'none';
+  const sync = () => { $('[data-inv]', f).style.display = f.type.value === 'inventory' ? '' : 'none'; $('[data-bundle]', f).style.display = f.type.value === 'bundle' ? '' : 'none'; f.cost.closest('.field').style.display = f.type.value === 'bundle' ? 'none' : ''; };
+  bindBundleEditor(f, id);
   f.type.addEventListener('change', sync); sync();
   $('[data-ok]', m.el).onclick = async () => {
     const d = formData(f);
     if (!d.name.trim()) { toast('Nama wajib diisi', 'err'); return; }
-    let out = Object.assign({}, src || { id: uid() }, { name: d.name.trim(), sku: d.sku, type: d.type, desc: d.desc, price: num(d.price), cost: num(d.cost), incomeAcct: d.incomeAcct, expenseAcct: d.expenseAcct, qtyStart: d.type === 'inventory' ? num(d.qtyStart) : 0, taxable: d.taxable, active: src ? d.active : true });
+    let out = Object.assign({}, src || { id: uid() }, { name: d.name.trim(), sku: d.sku, type: d.type, desc: d.desc, price: num(d.price), cost: num(d.cost), incomeAcct: d.incomeAcct, expenseAcct: d.expenseAcct, qtyStart: d.type === 'inventory' ? num(d.qtyStart) : 0, reorder: d.type === 'inventory' ? num(d.reorder) : 0, coretaxCode: d.coretaxCode.trim(), unit: d.unit.trim(), taxable: d.taxable, active: src ? d.active : true });
+    if (d.type === 'bundle') {
+      out.components = readBundle(f);
+      if (!out.components.length) { toast('Paket harus memiliki minimal satu komponen', 'err'); return; }
+      out.cost = unitCost(out);
+    } else delete out.components;
     try { out = await putRecord('items', out); } catch (e) { toast(errMsg(e), 'err'); return; }
     toast('Produk/layanan tersimpan'); m.close();
     if (onSaved) onSaved(out); else refresh();
@@ -944,9 +983,13 @@ function printDocHTML(type, d) {
   const isPO = type === 'purchaseOrder';
   const party = isPO ? (getVendor(d.vendorId) || {}) : (getCustomer(d.customerId) || {});
   const co = DB.company, cur = curOf(d), M = v => moneyC(v, cur);
-  const title = { invoice: 'FAKTUR', salesReceipt: 'KUITANSI PENJUALAN', estimate: 'PENAWARAN HARGA', creditMemo: 'NOTA KREDIT', purchaseOrder: 'PESANAN PEMBELIAN' }[type];
+  const title = { invoice: 'FAKTUR', salesReceipt: 'KUITANSI PENJUALAN', estimate: 'PENAWARAN HARGA', creditMemo: 'NOTA KREDIT', purchaseOrder: 'PESANAN PEMBELIAN', salesOrder: 'PESANAN PENJUALAN', delivery: 'SURAT JALAN' }[type];
+  const isDN = type === 'delivery';
   let totalsHTML, linesHTML;
-  if (isPO) {
+  if (isDN) {
+    linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || '')}</b><div>${esc(l.desc || '')}</div></td><td>${esc(getItem(l.itemId)?.sku || '')}</td><td class="num">${_nf.format(l.qty)}</td><td>${esc(getItem(l.itemId)?.unit || '')}</td></tr>`).join('');
+    totalsHTML = '';
+  } else if (isPO) {
     const t = purchaseTotals(d);
     linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || acctName(l.acct) || '')}</b><div>${esc(l.desc)}</div></td><td class="num">${_nf.format(l.qty)}</td><td class="num">${M(l.rate)}</td><td class="num">${M(l.qty * l.rate)}</td></tr>`).join('');
     totalsHTML = `<tr><td>Subtotal</td><td class="num">${M(t.subtotal)}</td></tr>${t.tax ? `<tr><td>PPN (${num(d.taxRate)}%)</td><td class="num">${M(t.tax)}</td></tr>` : ''}<tr class="g"><td>Total</td><td class="num">${M(t.total)}</td></tr>`;
@@ -967,18 +1010,34 @@ function printDocHTML(type, d) {
   if (type === 'estimate') meta.push(['Berlaku sampai', fmtDateLong(d.expiryDate)]);
   if (type === 'salesReceipt') meta.push(['Metode', esc(d.method)]);
   if (isPO) meta.push(['Dikirim paling lambat', fmtDateLong(d.dueDate)]);
+  if (type === 'salesOrder' && d.shipDate) meta.push(['Tanggal kirim', fmtDateLong(d.shipDate)]);
+  if (isDN && d.soId) meta.push(['No. Pesanan', esc(getTxn('salesOrder', d.soId)?.number || '')]);
+  if (isDN && DB.warehouses.length > 1) meta.push(['Gudang', esc(whName(d.warehouseId))]);
   if (d.projectId) meta.push(['Proyek', esc(className(d.projectId))]);
-  return `<div class="print-doc">
+  const tpl = co.invoiceTemplate || {};
+  return `<div class="print-doc tpl-${esc(tpl.layout || 'classic')}" style="--pd:${/^#[0-9a-f]{6}$/i.test(tpl.color || '') ? tpl.color : '#0e7a4f'}">
     <div class="pd-head">
-      <div><div class="pd-logo">${esc((co.logoText || co.name).slice(0, 2).toUpperCase())}</div><h2>${esc(co.legalName || co.name)}</h2><div class="pre">${esc(co.address)}</div><div>${esc(co.phone)} · ${esc(co.email)}</div>${co.npwp ? `<div>NPWP: ${esc(co.npwp)}</div>` : ''}</div>
+      <div>${pdLogo(co)}<h2>${esc(co.legalName || co.name)}</h2><div class="pre">${esc(co.address)}</div><div>${esc(co.phone)} · ${esc(co.email)}</div>${co.npwp ? `<div>NPWP: ${esc(co.npwp)}</div>` : ''}</div>
       <div class="pd-title"><h1>${title}</h1><table>${meta.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table></div>
     </div>
-    <div class="pd-bill"><div class="muted">${isPO ? 'KEPADA PEMASOK' : type === 'estimate' ? 'DITUJUKAN KEPADA' : 'DITAGIHKAN KEPADA'}</div><b>${esc(party.company || party.name || '')}</b><div class="pre">${esc(isPO ? party.address : (d.billAddr || party.address))}</div>${party.npwp ? `<div>NPWP: ${esc(party.npwp)}</div>` : ''}${isPO && d.shipTo ? `<div class="muted" style="margin-top:8px">KIRIM KE</div><div>${esc(d.shipTo)}</div>` : ''}</div>
-    <table class="pd-lines"><thead><tr><th>#</th><th>${isPO ? 'Barang / Jasa' : 'Produk / Layanan'}</th><th class="num">Kuantitas</th><th class="num">Harga</th><th class="num">Jumlah</th></tr></thead><tbody>${linesHTML}</tbody></table>
-    <div class="pd-totals"><table>${totalsHTML}</table></div>
+    <div class="pd-bill"><div class="muted">${isPO ? 'KEPADA PEMASOK' : isDN ? 'KIRIM KEPADA' : ['estimate', 'salesOrder'].includes(type) ? 'DITUJUKAN KEPADA' : 'DITAGIHKAN KEPADA'}</div><b>${esc(party.company || party.name || '')}</b><div class="pre">${esc(isPO ? party.address : (d.shipAddr || d.billAddr || party.address))}</div>${party.npwp ? `<div>NPWP: ${esc(party.npwp)}</div>` : ''}${isPO && d.shipTo ? `<div class="muted" style="margin-top:8px">KIRIM KE</div><div>${esc(d.shipTo)}</div>` : ''}</div>
+    <table class="pd-lines"><thead><tr><th>#</th>${isDN ? '<th>Barang</th><th>SKU</th><th class="num">Kuantitas</th><th>Satuan</th>' : `<th>${isPO ? 'Barang / Jasa' : 'Produk / Layanan'}</th><th class="num">Kuantitas</th><th class="num">Harga</th><th class="num">Jumlah</th>`}</tr></thead><tbody>${linesHTML}</tbody></table>
+    ${isDN ? '' : `<div class="pd-totals"><table>${totalsHTML}</table></div>`}
     ${d.note || (isPO && d.memo) ? `<div class="pd-note pre">${esc(d.note || d.memo)}</div>` : ''}
     ${type === 'invoice' && co.payInstructions ? `<div class="pd-note pre"><b>Cara pembayaran</b>\n${esc(co.payInstructions)}</div>` : ''}
+    ${isDN ? `<div class="pd-signs"><div>Penerima<br><br><br>(________________)</div><div>Pengirim / sopir<br><br><br>(________________)</div><div>Hormat kami<br><br><br>(${esc(tpl.signerName || '________________')})</div></div>` : pdSign(co)}${tpl.footer ? `<div class="pd-foot">${esc(tpl.footer)}</div>` : ''}
   </div>`;
+}
+/* Logo & tanda tangan dari Pengaturan › Tampilan dokumen */
+const safeImg = s => /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(String(s || '')) ? s : '';
+function pdLogo(co) {
+  const img = safeImg(co.invoiceTemplate?.logo);
+  return img ? `<img class="pd-logo-img" src="${img}" alt="">` : `<div class="pd-logo">${esc((co.logoText || co.name).slice(0, 2).toUpperCase())}</div>`;
+}
+function pdSign(co, label = 'Hormat kami,') {
+  const t = co.invoiceTemplate || {};
+  if (!t.signerName && !safeImg(t.signature)) return '';
+  return `<div class="pd-sign"><div><div>${esc(label)}</div>${safeImg(t.signature) ? `<img src="${safeImg(t.signature)}" alt="">` : '<div class="pd-sign-space"></div>'}<b>${esc(t.signerName || '')}</b><div class="muted">${esc(t.signerTitle || '')}</div></div></div>`;
 }
 function printDoc(type, id) {
   const d = getTxn(type, id); if (!d) return;

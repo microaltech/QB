@@ -4,11 +4,11 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', 'invoices', 'salesReceipts', 'payments', 'creditMemos', 'estimates', 'bills', 'billPayments', 'vendorCredits', 'purchaseOrders', 'expenses', 'deposits', 'transfers', 'journals', 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes'];
+const COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', 'invoices', 'salesReceipts', 'payments', 'creditMemos', 'estimates', 'bills', 'billPayments', 'vendorCredits', 'purchaseOrders', 'expenses', 'deposits', 'transfers', 'journals', 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'salesOrders', 'deliveries', 'stockTransfers', 'stockAdjustments', 'payruns', 'expenseClaims', 'employees', 'warehouses', 'timeEntries'];
 /* Koleksi yang nomornya harus unik dalam satu perusahaan (tagihan memakai nomor dari pemasok) */
-const UNIQUE_NUMBER = new Set(['invoices', 'salesReceipts', 'payments', 'creditMemos', 'estimates', 'billPayments', 'vendorCredits', 'purchaseOrders', 'expenses', 'deposits', 'transfers', 'journals']);
+const UNIQUE_NUMBER = new Set(['invoices', 'salesReceipts', 'payments', 'creditMemos', 'estimates', 'billPayments', 'vendorCredits', 'purchaseOrders', 'expenses', 'deposits', 'transfers', 'journals', 'salesOrders', 'deliveries', 'stockTransfers', 'stockAdjustments', 'payruns', 'expenseClaims']);
 /* Koleksi transaksi yang memengaruhi buku besar (dikunci oleh tutup buku) */
-const POSTING = new Set(['invoices', 'salesReceipts', 'payments', 'creditMemos', 'bills', 'billPayments', 'vendorCredits', 'expenses', 'deposits', 'transfers', 'journals']);
+const POSTING = new Set(['invoices', 'salesReceipts', 'payments', 'creditMemos', 'bills', 'billPayments', 'vendorCredits', 'expenses', 'deposits', 'transfers', 'journals', 'stockAdjustments', 'payruns', 'expenseClaims', 'deliveries', 'stockTransfers']);
 
 function open(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -69,10 +69,34 @@ function open(file) {
       records INTEGER NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL
     );
     CREATE INDEX IF NOT EXISTS snapshots_company ON snapshots(company_id, id);
+    CREATE TABLE IF NOT EXISTS record_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      coll TEXT NOT NULL, rec_id TEXT NOT NULL, rev INTEGER NOT NULL, action TEXT NOT NULL,
+      data TEXT, at TEXT NOT NULL, user_id TEXT, user_name TEXT
+    );
+    CREATE INDEX IF NOT EXISTS history_rec ON record_history(company_id, coll, rec_id, id);
+    CREATE TABLE IF NOT EXISTS api_keys (
+      id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      name TEXT NOT NULL, prefix TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, role TEXT NOT NULL,
+      created_at TEXT NOT NULL, created_by TEXT, last_used TEXT, revoked INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS webhooks (
+      id TEXT PRIMARY KEY, company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+      url TEXT NOT NULL, secret TEXT NOT NULL, events TEXT NOT NULL DEFAULT '[]', active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL, last_status TEXT, last_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS ext_refs (
+      company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE, kind TEXT NOT NULL, ext_id TEXT NOT NULL,
+      coll TEXT NOT NULL, rec_id TEXT NOT NULL, created_at TEXT NOT NULL,
+      PRIMARY KEY (company_id, kind, ext_id)
+    );
   `);
   // Migrasi kolom baru
   const cols = db.prepare('PRAGMA table_info(companies)').all().map(c => c.name);
   if (!cols.includes('close_hash')) db.exec('ALTER TABLE companies ADD COLUMN close_hash TEXT');
+  const ucols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+  if (!ucols.includes('totp_secret')) db.exec('ALTER TABLE users ADD COLUMN totp_secret TEXT');
+  if (!ucols.includes('totp_enabled')) db.exec('ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0');
   return db;
 }
 

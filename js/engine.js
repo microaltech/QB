@@ -101,7 +101,8 @@ function recurringDueReminders() {
 /* Templat dari transaksi yang sudah ada */
 function templateFrom(type, doc) {
   const t = structuredClone(doc);
-  for (const k of ['id', 'number', 'date', 'dueDate', 'created', 'recurringId', 'attachments', 'fromBank', 'estimateId', 'poId', 'fpNumber']) delete t[k];
+  for (const k of ['id', 'number', 'date', 'dueDate', 'created', 'recurringId', 'attachments', 'fromBank', 'estimateId', 'poId', 'fpNumber', 'soId', 'deliveryId', 'billedInvoiceId', 'approval', 'invoiceId', 'gateway', 'externalId', 'posSale']) delete t[k];
+  for (const l of t.lines || []) for (const k of LINE_META) delete l[k];
   return t;
 }
 

@@ -38,7 +38,7 @@ function pageDashboard(params) {
   const recent = allTxns().slice(0, 8);
 
   return `
-  ${pageHead(`${greet}! 👋`, `<div class="inline-field"><span class="muted">Periode</span>${periodSelect('p', period, ['this_month', 'last_month', 'last30', 'this_quarter', 'this_year', 'last_year', 'last12'])}</div>`, esc(DB.company.name))}
+  ${pageHead(`${greet}! 👋`, `${can('write') ? `<button class="btn" data-quick-receipt title="Foto struk lalu catat sebagai pengeluaran">${icon('camera', 16)} Foto struk</button>` : ''}<div class="inline-field"><span class="muted">Periode</span>${periodSelect('p', period, ['this_month', 'last_month', 'last30', 'this_quarter', 'this_year', 'last_year', 'last12'])}</div>`, esc(DB.company.name))}
   <div class="quick">
     <button class="qbtn" data-new="invoice">${icon('sales')}<span>Buat faktur</span></button>
     <button class="qbtn" data-new="payment">${icon('bank')}<span>Terima pembayaran</span></button>
@@ -122,6 +122,20 @@ function todoCard() {
   if (rem != null && rem <= 10) items.push(`${icon('tax', 16)} <span>Sisa jatah NSFP tinggal <b>${rem}</b> nomor</span><a class="btn sm" href="#/settings">Atur</a>`);
   const pphDue = Object.keys(PPH_TYPES).map(k => sysAcct(k)).filter(a => a && acctBalance(a.id) > 0);
   if (pphDue.length && +T.slice(8) >= 5 && +T.slice(8) <= 15) items.push(`${icon('tax', 16)} <span>Ada utang PPh dipotong (${pphDue.map(a => esc(a.name.replace('Utang ', ''))).join(', ')}) — setor paling lambat tanggal 15</span><a class="btn sm" href="#/tax?view=pph">Lihat</a>`);
+  const admin = can('admin');
+  const pendBills = pendingBillApprovals();
+  if (admin && pendBills.length) items.push(`${icon('lock', 16)} <span><b>${pendBills.length} tagihan</b> menunggu persetujuan Anda</span><a class="btn sm" href="#/expenses?type=bill">Tinjau</a>`);
+  const subm = DB.expenseClaims.filter(c => c.status === 'submitted');
+  if (admin && subm.length) items.push(`${icon('expense', 16)} <span><b>${subm.length} klaim biaya</b> karyawan menunggu persetujuan</span><a class="btn sm" href="#/claims?status=submitted">Tinjau</a>`);
+  const appr = DB.expenseClaims.filter(c => c.status === 'approved');
+  if (appr.length) items.push(`${icon('expense', 16)} <span><b>${appr.length} klaim disetujui</b> belum dibayar (${money(sum(appr, c => sum(c.lines, l => l.amount)))})</span><a class="btn sm" href="#/claims?status=approved">Bayar</a>`);
+  const low = DB.items.filter(i => i.type === 'inventory' && i.active !== false && qtyOnHand(i) <= (num(i.reorder) || 5));
+  if (low.length) items.push(`${icon('box', 16)} <span><b>${low.length} produk</b> di bawah stok minimum</span><a class="btn sm" href="#/stock?low=1">Lihat</a>`);
+  const ship = DB.salesOrders.filter(s => ['open', 'partial', 'overdue'].includes(soStatus(s).key) && s.shipDate && s.shipDate <= T);
+  if (ship.length) items.push(`${icon('sales', 16)} <span><b>${ship.length} pesanan penjualan</b> harus dikirim hari ini atau terlambat</span><a class="btn sm" href="#/sales-orders">Lihat</a>`);
+  if (DB.employees.some(e => e.active !== false) && +T.slice(8) >= 20 && !DB.payruns.some(r => r.period === T.slice(0, 7))) items.push(`${icon('people', 16)} <span>Gaji <b>${periodLabel(T.slice(0, 7))}</b> belum diproses</span><button class="btn sm" data-payrun-new>Proses gaji</button>`);
+  const unb = DB.timeEntries.filter(t => t.billable !== false && !t.invoiceId);
+  if (unb.length) items.push(`${icon('repeat', 16)} <span><b>${_nf.format(sum(unb, t => t.hours))} jam kerja</b> belum ditagihkan</span><a class="btn sm" href="#/time">Tagihkan</a>`);
   if (!items.length || !can('write')) return '';
   return `<section class="card todo"><div class="card-head"><h3>Perlu tindakan</h3></div><ul>${items.map(x => `<li>${x}</li>`).join('')}</ul></section>`;
 }
