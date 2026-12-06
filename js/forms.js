@@ -344,12 +344,22 @@ function openSalesForm(type, id, preset = {}) {
     }
     const it = getItem(sel.value);
     if (it) {
-      const r = formCur(f) !== HOME_CUR && num(f.fxRate.value) ? round2(it.price / num(f.fxRate.value)) : it.price;
+      const pr = typeof priceFor === 'function' ? priceFor(it, f.customerId.value, num($('[name=qty]', tr).value) || 1, f.date?.value) : { price: it.price };
+      const r = formCur(f) !== HOME_CUR && num(f.fxRate.value) ? round2(pr.price / num(f.fxRate.value)) : pr.price;
+      tr.dataset.autoRate = r; tr.title = pr.note || '';
       $('[name=desc]', tr).value = it.desc || it.name; $('[name=rate]', tr).value = r; $('[name=taxable]', tr).checked = it.taxable !== false; if (!num($('[name=qty]', tr).value)) $('[name=qty]', tr).value = 1;
     }
     recalc();
   };
-  f.addEventListener('input', e => { if (!e.target.closest('[data-apply]')) recalc(); });
+  f.addEventListener('input', e => {
+    /* Harga bertingkat: jumlah berubah → harga otomatis disesuaikan (kecuali harga diubah manual) */
+    const tr = e.target.name === 'qty' && e.target.closest('tr[data-line]');
+    if (tr && tr.dataset.autoRate != null && typeof priceFor === 'function') {
+      const it = getItem($('[name=itemId]', tr).value), rate = $('[name=rate]', tr);
+      if (it && num(rate.value) === num(tr.dataset.autoRate)) { const pr = priceFor(it, f.customerId.value, num(e.target.value) || 1, f.date?.value); const r = formCur(f) !== HOME_CUR && num(f.fxRate.value) ? round2(pr.price / num(f.fxRate.value)) : pr.price; rate.value = r; tr.dataset.autoRate = r; tr.title = pr.note || ''; }
+    }
+    if (!e.target.closest('[data-apply]')) recalc();
+  });
   f.addEventListener('change', e => { if (e.target.name === 'itemId') onItem(e.target); else if (!e.target.closest('[data-apply]')) recalc(); });
   f.addEventListener('click', e => {
     if (e.target.closest('[data-add-line]')) { tb.insertAdjacentHTML('beforeend', lineRow({ qty: 1, rate: 0, taxable: true }, 0)); renumber(); }
@@ -891,6 +901,8 @@ function openContactForm(kind, id, onSaved) {
     ${kind === 'customer' ? field('NIK (bila tanpa NPWP)', `<input class="input" name="nik" value="${esc(c.nik || '')}">`) + field('NITKU (opsional)', `<input class="input" name="nitku" value="${esc(c.nitku || '')}" placeholder="NPWP + 6 digit kode tempat usaha">`) : ''}
     ${field('Syarat pembayaran', `<select class="input" name="terms">${TERMS.map(([d, l]) => `<option value="${d}" ${+c.terms === d ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
     ${companyCurrencies().length > 1 || (c.currency && c.currency !== HOME_CUR) ? field('Mata uang', `<select class="input" name="currency">${[...new Set([...companyCurrencies(), c.currency || HOME_CUR])].map(x => `<option ${x === (c.currency || HOME_CUR) ? 'selected' : ''}>${x}</option>`).join('')}</select>`) : ''}
+    ${kind === 'customer' && DB.priceLists.length ? field('Daftar harga', `<select class="input" name="priceListId">${options(DB.priceLists, c.priceListId || '', { blank: 'Harga jual standar' })}</select>`) : ''}
+    ${kind === 'customer' && DB.employees.some(e => e.commissionPct != null && e.commissionPct !== '') ? field('Sales penanggung jawab', `<select class="input" name="repId">${options(salesReps(c.repId), c.repId || '', { blank: '— Tidak ada —' })}</select>`) : ''}
     ${field('Catatan', `<textarea class="input" name="notes" rows="2">${esc(c.notes)}</textarea>`, 'span2')}
     ${src ? `<label class="check span2"><input type="checkbox" name="active" ${c.active !== false ? 'checked' : ''}> Aktif</label>` : ''}
   </form>`;
@@ -902,6 +914,8 @@ function openContactForm(kind, id, onSaved) {
     if (DB[coll].some(x => x.name.toLowerCase() === d.name.trim().toLowerCase() && x.id !== id)) { toast('Nama sudah digunakan', 'err'); return; }
     let out = Object.assign({}, src || { id: uid() }, { name: d.name.trim(), company: d.company, email: d.email, phone: d.phone, address: d.address, npwp: d.npwp, terms: num(d.terms), notes: d.notes, active: src ? d.active : true });
     if (kind === 'customer') Object.assign(out, { nik: (d.nik || '').trim(), nitku: (d.nitku || '').trim() });
+    if (kind === 'customer' && 'priceListId' in d) out.priceListId = d.priceListId;
+    if (kind === 'customer' && 'repId' in d) out.repId = d.repId;
     if (d.currency) out.currency = d.currency;
     try { out = await putRecord(coll, out); } catch (e) { toast(errMsg(e), 'err'); return; }
     toast(label + ' tersimpan'); m.close();

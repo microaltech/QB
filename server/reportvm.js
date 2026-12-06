@@ -44,4 +44,4 @@ function runReport(data, key, params = {}) {
     return { title: meta.title, sub: r.sub, html: r.html, csv: r.csv };
   })()`, ctx, { timeout: 20000 });
 }
-module.exports = { runReport };
+module.exports = { runReport, makeContext };

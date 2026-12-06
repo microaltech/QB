@@ -143,6 +143,10 @@ const FORM_EXT = [];
 const OPEN_EXT = {};
 /* Ekstensi formulir produk: { fields(it, src) → html, bind(f, src), read(f, out, d) → false untuk batal } */
 const ITEM_EXT = [];
+/* Aksi klik global tambahan: [selector, (el, e) => …] */
+const CLICK_EXT = [];
+/* Ekstensi formulir penggajian: { tools(run) → html, bind(f, ctx), read(out, f) } */
+const PAYRUN_EXT = [];
 const formExt = reg => FORM_EXT.push(reg);
 const extFor = type => FORM_EXT.filter(x => x.types.includes(type));
 const formExtFields = (type, doc) => extFor(type).map(x => x.fields ? x.fields(type, doc) : '').join('');
@@ -153,7 +157,7 @@ async function formExtAfter(type, saved, isNew, old) {
   if (ops.length) await commitBatch(ops);
 }
 /* Data tambahan per baris yang tidak tampil di formulir (mis. tautan ke pesanan/jam kerja) */
-const LINE_META = ['soLine', 'timeId', 'expRef', 'noStock', 'incAcct'];
+const LINE_META = ['soLine', 'timeId', 'expRef', 'noStock', 'incAcct', 'dp', 'dpDeduct', 'lots', 'grnLine'];
 const lineMeta = l => { const o = {}; for (const k of LINE_META) if (l[k] != null && l[k] !== '') o[k] = l[k]; return Object.keys(o).length ? `<input type="hidden" name="lmeta" value="${esc(JSON.stringify(o))}">` : ''; };
 const readLineMeta = tr => { const i = $('[name=lmeta]', tr); try { return i ? JSON.parse(i.value) : {}; } catch (_) { return {}; } };
 

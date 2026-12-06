@@ -70,6 +70,7 @@ route('/doc-settings', () => pageDocSettings(), 'settings');
 route('/import', p => pageImport(p), 'settings');
 route('/integrations', () => pageIntegrations(), 'settings');
 route('/labels', p => pageLabels(p), 'inventory');
+route('/price-lists', () => pagePriceLists(), 'sales');
 
 
 function buildChrome() {
@@ -288,5 +289,6 @@ function handleBizClick(t, e) {
     ['[data-bupot]', () => { exportBupot(); return true; }],
   ];
   for (const [sel, fn] of H) if ((el = t.closest(sel))) return fn(el) !== false;
+  for (const [sel, fn] of CLICK_EXT) if ((el = t.closest(sel))) return fn(el, e, { W, A }) !== false;
   return false;
 }

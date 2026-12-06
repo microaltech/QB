@@ -45,16 +45,23 @@ const TXN_TYPES = {
   stockAdjustment: { label: 'Stok Opname', prefix: 'OP-' },
   payrun: { label: 'Penggajian', prefix: 'GJ-' },
   expenseClaim: { label: 'Klaim Biaya', prefix: 'KB-' },
+  goodsReceipt: { label: 'Penerimaan Barang', prefix: 'PB-' },
+  production: { label: 'Produksi', prefix: 'PRD-' },
+  landedCost: { label: 'Biaya Pendaratan', prefix: 'LC-' },
+  employeeLoan: { label: 'Kasbon Karyawan', prefix: 'KSB-' },
 };
 const COLLECTION = {
   invoice: 'invoices', salesReceipt: 'salesReceipts', payment: 'payments', creditMemo: 'creditMemos', estimate: 'estimates',
   bill: 'bills', billPayment: 'billPayments', vendorCredit: 'vendorCredits', purchaseOrder: 'purchaseOrders',
   expense: 'expenses', deposit: 'deposits', transfer: 'transfers', journal: 'journals',
-  salesOrder: 'salesOrders', delivery: 'deliveries', stockTransfer: 'stockTransfers', stockAdjustment: 'stockAdjustments', payrun: 'payruns', expenseClaim: 'expenseClaims'
+  salesOrder: 'salesOrders', delivery: 'deliveries', stockTransfer: 'stockTransfers', stockAdjustment: 'stockAdjustments', payrun: 'payruns', expenseClaim: 'expenseClaims',
+  goodsReceipt: 'goodsReceipts', production: 'productions', landedCost: 'landedCosts', employeeLoan: 'employeeLoans'
 };
+/* Titik ekstensi modul tambahan: posting buku besar, mutasi stok, daftar transaksi */
+const LEDGER_EXT = [], STOCK_EXT = [], TXN_EXT = [];
 /* Dokumen yang tidak memengaruhi buku besar */
 const NON_POSTING = new Set(['estimate', 'purchaseOrder', 'salesOrder', 'delivery', 'stockTransfer']);
-const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries'];
+const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries', 'priceLists', 'promos'];
 const PAY_METHODS = ['Transfer Bank', 'Tunai', 'Kartu Kredit', 'Kartu Debit', 'Cek / Giro', 'QRIS', 'E-Wallet'];
 /* Pajak penghasilan yang dipotong (withholding) */
 const PPH_TYPES = {
@@ -117,6 +124,10 @@ const SYS_ACCOUNTS = [
   ['a6110', '6-6110', 'Beban BPJS Perusahaan', 'expense', 'bpjs_exp'],
   ['a5100', '5-5100', 'Selisih Persediaan (Stok Opname)', 'cogs', 'stock_adj'],
   ['a3900', '3-3900', 'Ekuitas Saldo Awal', 'equity', 'opening'],
+  ['a2310', '2-2310', 'Uang Muka Pelanggan', 'ocl', 'cust_deposit'],
+  ['a2410', '2-2410', 'Barang Diterima Belum Ditagih', 'ocl', 'grni'],
+  ['a1410', '1-1410', 'Piutang Karyawan (Kasbon)', 'oca', 'emp_loan'],
+  ['a5210', '5-5210', 'Biaya Produksi Dibebankan ke Persediaan', 'cogs', 'prod_absorb'],
 ];
 function ensureSysAccounts(db) {
   if (!db.accounts.length) return [];
@@ -269,6 +280,7 @@ function stockMap() {
   docs(DB.bills, 1); docs(DB.expenses, 1); docs(DB.creditMemos, 1);
   for (const t of DB.stockTransfers) for (const l of t.lines || []) for (const x of expandLine(l)) { mv(x.itemId, t.fromWh, -x.qty); mv(x.itemId, t.toWh, x.qty); }
   for (const a of DB.stockAdjustments) for (const l of a.lines || []) mv(l.itemId, a.warehouseId, num(l.diff));
+  for (const f of STOCK_EXT) f(mv, def);
   for (const k in m) for (const w in m[k]) m[k][w] = round2(m[k][w]);
   _stock = m; _stockFor = L;
   return m;
@@ -411,6 +423,7 @@ function ledger() {
   for (const j of DB.journals) {
     for (const l of j.lines) add(j.date, l.acct, num(l.debit), num(l.credit), { type: 'journal', id: j.id, num: j.number, name: partyName(null, l.partyId), memo: l.desc || j.memo || '', proj: l.projectId || j.projectId || '', loc: l.locationId || j.locationId || '' });
   }
+  for (const f of LEDGER_EXT) f(add, S, cls);
   P.sort((a, b) => a.date.localeCompare(b.date));
   _ledger = P;
   return P;
@@ -502,6 +515,7 @@ function allTxns() {
   DB.stockTransfers.forEach(d => push('stockTransfer', d, { party: `${whName(d.fromWh)} → ${whName(d.toWh)}`, total: 0, status: closed, memo: d.memo }));
   DB.stockAdjustments.forEach(d => push('stockAdjustment', d, { party: whName(d.warehouseId), total: sum(d.lines || [], l => num(l.diff) * num(l.cost)), status: closed, memo: d.memo }));
   DB.payruns.forEach(d => push('payrun', d, { party: 'Gaji ' + (d.period || ''), total: payrunTotals(d).net, status: closed, memo: d.memo, acct: d.payAcct }));
+  for (const f of TXN_EXT) f(push);
   DB.expenseClaims.forEach(d => push('expenseClaim', d, { party: employeeName(d.employeeId), partyId: d.employeeId, total: sum(d.lines || [], l => l.amount), status: claimStatus(d), memo: d.memo }));
   return out.sort((a, b) => b.date.localeCompare(a.date) || String(b.num).localeCompare(String(a.num)));
 }
