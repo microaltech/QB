@@ -18,13 +18,13 @@
   /* Koleksi data → modul pemiliknya */
   const COLL_MODULE = {
     invoices: 'sales', salesReceipts: 'sales', payments: 'sales', creditMemos: 'sales', estimates: 'sales', salesOrders: 'sales', deliveries: 'sales',
-    customers: 'sales', timeEntries: 'sales', priceLists: 'sales', promos: 'sales', contracts: 'sales', subscriptions: 'sales', vouchers: 'sales', opportunities: 'sales', workOrders: 'sales', shifts: 'pos',
+    customers: 'sales', timeEntries: 'sales', priceLists: 'sales', promos: 'sales', contracts: 'sales', subscriptions: 'sales', vouchers: 'sales', opportunities: 'sales', workOrders: 'sales', rentals: 'sales', shifts: 'pos',
     bills: 'purchases', billPayments: 'purchases', vendorCredits: 'purchases', purchaseOrders: 'purchases', expenses: 'purchases', vendors: 'purchases',
     expenseClaims: 'purchases', goodsReceipts: 'purchases', requisitions: 'purchases',
     items: 'inventory', stockTransfers: 'inventory', stockAdjustments: 'inventory', warehouses: 'inventory', productions: 'inventory', landedCosts: 'inventory',
     payruns: 'payroll', employees: 'payroll', employeeLoans: 'payroll', attendance: 'payroll', leaves: 'payroll',
     deposits: 'banking', transfers: 'banking', reconciliations: 'banking', bankLines: 'banking', bankRules: 'banking',
-    accounts: 'accounting', journals: 'accounting', recurring: 'accounting', budgets: 'accounting', assets: 'accounting', classes: 'accounting', amortizations: 'accounting', leases: 'accounting', allocRules: 'accounting', audits: 'accounting', automations: 'accounting', pdpRequests: 'accounting', loans: 'banking', instruments: 'banking',
+    accounts: 'accounting', journals: 'accounting', recurring: 'accounting', budgets: 'accounting', assets: 'accounting', classes: 'accounting', amortizations: 'accounting', leases: 'accounting', allocRules: 'accounting', audits: 'accounting', automations: 'accounting', pdpRequests: 'accounting', forecasts: 'accounting', loans: 'banking', instruments: 'banking',
   };
   const all = lvl => Object.fromEntries(Object.keys(MODULES).map(m => [m, lvl]));
   /* Paket hak akses siap pakai untuk peran "Standar" */

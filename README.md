@@ -23,11 +23,11 @@ Buka `http://localhost:3000`, klik **Daftarkan perusahaan**. Akun pertama menjad
 | `AI_PER_HOUR` | `120` | Batas permintaan AI per perusahaan per jam |
 | `PUBLIC_URL` | — | Alamat publik aplikasi (mis. `https://buku.perusahaan.co.id`) untuk tautan di email dan alamat kembali/callback pembayaran online (Xendit/Midtrans harus dapat menjangkau `https://…/api/pay/callback/<penyedia>`); bila kosong diambil dari alamat yang dipakai pengguna |
 | `TRUST_PROXY` | — | Set `1` bila di balik reverse proxy, agar IP klien dibaca dari `X-Forwarded-For` (dipakai pembatasan IP & daftar sesi). Jangan diaktifkan tanpa proxy |
-| `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` | — | Aktifkan "Masuk dengan Google" (OAuth client tipe *Web application*, redirect URI `https://…/auth/google/callback`). Hanya akun yang emailnya sudah terdaftar di BukuKas yang bisa masuk |
+| `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` | — | Aktifkan "Masuk dengan Google" (OAuth client tipe *Web application*, redirect URI `https://…/auth/google/callback`). Hanya akun yang emailnya sudah terdaftar di BukuKas yang bisa masuk. Client yang sama dipakai untuk **cadangan ke Google Drive**: tambahkan juga redirect URI `https://…/cloud/gdrive/callback` dan aktifkan Google Drive API (cakupan `drive.file`) |
 | `INBOUND_EMAIL_DOMAIN` | — | Domain email masuk untuk kotak masuk dokumen (mis. `masuk.perusahaan.co.id`); layanan email masuk meneruskan email ke `POST /inbound/email/<token>` |
 | `PUSH_SUBJECT` | `PUBLIC_URL` |  Kontak VAPID untuk Web Push (`mailto:` atau URL). Kunci VAPID dibuat otomatis dan disimpan di database |
 
-Untuk produksi, jalankan di balik reverse proxy HTTPS (mis. Nginx/Caddy). Server membuat **cadangan otomatis harian** (14 terakhir disimpan) di dalam database; tetap salin `data/bukukas.db` ke tempat lain secara berkala.
+Untuk produksi, jalankan di balik reverse proxy HTTPS (mis. Nginx/Caddy). Server membuat **cadangan otomatis harian** (14 terakhir disimpan) di dalam database; aktifkan juga **Cadangan cloud** (Pengaturan › Cadangan cloud) agar salinan terenkripsi tersimpan di luar server, atau salin `data/bukukas.db` ke tempat lain secara berkala.
 
 ### Mode lokal (tanpa server)
 
@@ -144,6 +144,23 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Kotak masuk dokumen** | Alamat email khusus per perusahaan; lampiran email (PDF, gambar, CSV, Excel) masuk ke daftar untuk dijadikan tagihan/pengeluaran (terlampir otomatis) atau dibaca AI |
 | **Feed data** | URL baca-saja CSV/JSON (transaksi, buku besar, baris penjualan/pembelian, neraca saldo, master data, laporan) untuk Excel Power Query, Google Sheets `IMPORTDATA`, dan Power BI; tanpa data gaji |
 | **Simulasi arus kas** | "Bagaimana jika": pelanggan bayar lebih lambat, % piutang tertagih, tunda bayar pemasok, perubahan penjualan/biaya, item sekali/bulanan (pinjaman, rekrutmen); grafik dasar vs skenario, saldo terendah, minggu di bawah kas minimum, skenario tersimpan |
+| **Pipeline penjualan (CRM)** | Peluang per tahap dengan nilai, peluang menang, pemilik, dan tindak lanjut; perkiraan tertimbang & rasio menang; ubah menjadi penawaran/faktur |
+| **Tanda tangan elektronik** | Tautan tanda tangan untuk penawaran, pesanan, dan kontrak dari ponsel; sertifikat berisi waktu, IP, perangkat, gambar tanda tangan, dan sidik jari SHA-256 dokumen |
+| **Impor pesanan marketplace** | File ekspor Shopee, Tokopedia, TikTok Shop, Lazada → kuitansi penjualan ke akun saldo marketplace, stok berkurang, biaya admin dijurnal; pesanan batal dilewati dan tidak diimpor ganda |
+| **Perintah kerja servis** | Penerimaan unit servis, keluhan, teknisi, suku cadang & jam kerja, lalu ditagihkan menjadi faktur |
+| **Pinjaman bank & leasing** | Jadwal angsuran anuitas/flat/pokok tetap/bunga saja, jurnal pencairan & angsuran otomatis, reklasifikasi bagian lancar yang dibalik otomatis |
+| **Sewa PSAK 73** | Aset hak guna & liabilitas sewa sebesar nilai kini, penyusutan dan bunga bulanan otomatis |
+| **Deposito & giro mundur** | Penempatan deposito, bunga bersih PPh final, ARO; giro masuk/keluar sebagai pelunasan, cair, atau ditolak (faktur/tagihan terbuka kembali) |
+| **Alokasi biaya** | Biaya bersama dibagi ke proyek/lokasi dengan persentase tetap atau proporsional pendapatan/biaya langsung |
+| **SPT Masa PPN & SPT 1771 (draf)** | Ringkasan PPN per masa dengan kompensasi lebih bayar, lampiran A2/B2, ekspor CSV; draf SPT Tahunan PPh Badan dari pembukuan & koreksi fiskal, daftar pemegang saham, lampiran penyusutan |
+| **e-Meterai** | Menandai dokumen yang terutang bea meterai (> Rp 5 juta), mencatat nomor seri e-Meterai yang dibubuhkan di portal distributor beserta jurnal biayanya, dan menampilkannya pada cetakan |
+| **SAK EMKM, ISAK 35 & zakat** | Laporan posisi keuangan, laba rugi, dan CaLK SAK EMKM; laporan yayasan ISAK 35 (aset neto dengan/tanpa pembatasan); kalkulator zakat perusahaan metode aset lancar neto dan pencatatan pembayarannya |
+| **Paket audit** | Daftar dokumen PBC dengan PIC & tenggat, kertas kerja saldo (lead schedule) dengan uji kecocokan dan paraf disiapkan/direviu, sampling acak/MUS/nilai terbesar yang dapat diulang (seed), ekspor Excel |
+| **Aturan otomatisasi** | Jika–maka saat data disimpan atau harian: kondisi pada kolom/total/sisa/hari lewat tempo → notifikasi, email, tandai dokumen, ubah kolom, atau webhook HTTPS; uji aturan dan log |
+| **Kepatuhan UU PDP** | Permintaan subjek data (akses, koreksi, hapus, cabut persetujuan) dengan tenggat, catatan persetujuan, anonimisasi + pembersihan riwayat di server, ekspor data subjek, retensi, catatan insiden, dan catatan pemrosesan (ROPA) |
+| **Cadangan cloud terenkripsi** | Cadangan harian/mingguan ke Google Drive atau S3-kompatibel (AWS S3, Cloudflare R2, Wasabi, MinIO, dll.), dienkripsi AES-256-GCM dengan frasa sandi (scrypt) sebelum dikirim, retensi N salinan, periksa & pulihkan (cuplikan otomatis dibuat sebelum pemulihan) |
+| **Sewa aset** | Aset tetap ditandai sebagai unit sewa dengan tarif harian/mingguan/bulanan; jadwal pemesanan tanpa bentrok (kalender), serah terima dengan uang jaminan (liabilitas), pengembalian dengan denda keterlambatan & biaya kerusakan menjadi faktur, jaminan dipotong atau dikembalikan, utilisasi & imbal per unit |
+| **Rolling forecast** | Proyeksi laba rugi 12 bulan yang selalu bergulir dari aktual: metode per akun (rata-rata 3/6 bulan, tren linear, bulan sama tahun lalu, nol), pertumbuhan %, ubah sel manual, simpan versi dan bandingkan dengan aktual (MAPE), ekspor Excel |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -159,6 +176,9 @@ server/render.js      HTML email & halaman faktur publik
 server/reportvm.js    menjalankan mesin laporan klien di server (laporan terjadwal, alat Asisten AI)
 server/ai.js          Asisten AI (Claude API): baca struk ke JSON terstruktur, tanya-jawab dengan alat baca-saja
 server/extras.js      portal akuntan, login Google, sesi & pembatasan IP, Web Push (VAPID, aes128gcm), kotak masuk email, feed data
+server/more.js        tanda tangan elektronik (halaman publik /sign/<token> & sertifikat)
+server/automate.js    mesin aturan otomatisasi (saat simpan & harian), pembersihan jejak data pribadi (UU PDP)
+server/cloud.js       cadangan cloud: enkripsi AES-256-GCM, AWS SigV4 (S3), Google Drive, jadwal & pemulihan
 test/*.test.js        tes API (node:test), termasuk server SMTP palsu
 index.html            kerangka aplikasi
 css/app.css           gaya
@@ -180,7 +200,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       fiskal, proyeksi kas, impor, integrasi, 2FA, riwayat], access, sales2 [harga, komisi,
                       DP, portal], inventory2 [GRN, lot, BOM, landed cost], finance2 [rasio, kas kecil,
                       kasbon, konsolidasi], ai, wa, close [Q], procure [R],
-                      retail & progress [S], connect [T: akuntan, keamanan, inbox, feed, simulasi kas])
+                      retail & progress [S], connect [T: akuntan, keamanan, inbox, feed, simulasi kas],
+                      crm [U], treasury [V], taxforms [W], audit [X: audit, otomatisasi, PDP],
+                      cloudbk, rental, forecast [Y])
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
 ```
@@ -228,8 +250,15 @@ Semua endpoint di bawah `/api`, JSON, memakai cookie sesi.
 | GET · POST | `/push/config` · `/push/subscribe` · `/push/unsubscribe` · `/push/test` | semua |
 | GET · POST · GET · PATCH | `/inbox/config` · `/inbox/rotate` · `/inbox` · `/inbox/:id` | sesuai hak akses pengeluaran |
 | GET · POST · DELETE | `/feeds` · `/feeds/:id` | admin |
+| GET · POST · POST | `/esign` · `/esign` `{ coll, id, signerName, signerEmail }` · `/esign/:id/void` | sesuai hak akses modul |
+| GET · POST · POST | `/automations/log` · `/automations/test` `{ rule }` · `/automations/run-daily` | admin |
+| GET · POST | `/pdp/traces?coll=&id=&email=` · `/pdp/purge` `{ coll, id, email }` (hanya catatan yang sudah dianonimkan) | admin |
+| GET · PUT | `/cloud-backup` · `/cloud-backup` `{ provider, enabled, schedule, keep, passphrase, passHint, confirmChange, s3 }` | admin |
+| POST · GET | `/cloud-backup/run` · `/cloud-backup/files` | admin |
+| POST · POST | `/cloud-backup/decrypt-check` `{ name, passphrase }` · `/cloud-backup/restore` `{ name, passphrase, otherCompany }` | admin |
+| POST · POST | `/cloud-backup/gdrive/start` · `/cloud-backup/gdrive/disconnect` | admin |
 
-Tanpa prefiks `/api`: `GET /auth/google` (masuk dengan Google), `POST /inbound/email/<token>` (webhook email masuk, JSON generik `{ from, subject, text, attachments: [{ filename, contentType, content(base64) }] }` atau format Postmark), `GET /feed/<token>/<tabel>.csv|json` dan `/feed/<token>/report/<kunci>.json` (filter `from`, `to`, `asOf`).
+Tanpa prefiks `/api`: `GET /auth/google` (masuk dengan Google), `GET /sign/<token>` (halaman tanda tangan elektronik), `GET /cloud/gdrive` & `/cloud/gdrive/callback` (menghubungkan Google Drive), `POST /inbound/email/<token>` (webhook email masuk, JSON generik `{ from, subject, text, attachments: [{ filename, contentType, content(base64) }] }` atau format Postmark), `GET /feed/<token>/<tabel>.csv|json` dan `/feed/<token>/report/<kunci>.json` (filter `from`, `to`, `asOf`).
 
 Aturan yang ditegakkan server: penggajian & data karyawan hanya admin; persetujuan tagihan dan persetujuan/penolakan klaim hanya admin; klaim harus disetujui sebelum dibayar dan tidak dapat diubah setelah disetujui. API key tidak dapat mengakses pengguna, audit, cadangan, pengaturan perusahaan, atau pengaturan email.
 
@@ -256,3 +285,11 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Feed data** memakai token di URL (setara password baca-saja) dan tunduk pada pembatasan IP perusahaan; Power BI Service yang menyegarkan dari cloud perlu IP-nya diizinkan bila pembatasan aktif.
 - **PPh Final UMKM, nota retur, dan faktur masukan Coretax**: format impor/ekspor mengikuti struktur Coretax yang diketahui; periksa kembali dengan versi DJP yang berlaku.
 - **Simulasi arus kas** adalah alat perencanaan berbasis jatuh tempo dan rata-rata 90 hari, bukan prediksi pasti.
+- **Tanda tangan elektronik** BukuKas termasuk tanda tangan elektronik *tidak tersertifikasi* (UU ITE Pasal 11, PP 71/2019). Untuk dokumen yang mewajibkan tanda tangan tersertifikasi, gunakan PSrE berinduk Kominfo.
+- **Impor marketplace**: nama kolom file ekspor berbeda antar-platform dan sering berubah; periksa pratinjau sebelum mengimpor.
+- **SPT Masa PPN, SPT 1771, dan e-Meterai** adalah draf/alat bantu dari pembukuan, bukan pelaporan resmi. Isi dan laporkan di Coretax, cocokkan dengan e-Faktur yang diunggah, dan periksa dengan konsultan pajak. e-Meterai harus dibeli dan dibubuhkan melalui distributor resmi; BukuKas hanya mencatat nomor serinya.
+- **Zakat** dihitung dengan metode aset lancar neto; nisab dan kebijakan pengecualian akun sebaiknya dikonfirmasi dengan amil zakat.
+- **Aturan otomatisasi** berjalan di server; perubahan yang dibuat aturan tidak memicu aturan lain (mencegah perulangan), dan aturan harian dijalankan sekali per dokumen. Webhook hanya ke HTTPS.
+- **Fitur UU PDP** adalah alat bantu pencatatan, bukan nasihat hukum. Anonimisasi tidak menghapus transaksi (wajib disimpan untuk keperluan pajak/akuntansi), tetapi menghapus identitas dan versi riwayat lama di server.
+- **Cadangan cloud**: frasa sandi enkripsi disimpan di server agar cadangan terjadwal dapat berjalan (kunci S3 dan token Google juga); siapa pun yang menguasai server dapat membacanya. Simpan salinan frasa sandi di tempat lain — tanpanya cadangan tidak bisa dipulihkan. Google Drive memakai cakupan `drive.file`, sehingga aplikasi hanya melihat berkas yang dibuatnya.
+- **Rolling forecast** adalah proyeksi statistik sederhana dari riwayat buku besar; sesuaikan angka secara manual untuk kejadian yang tidak tercermin di riwayat (kontrak baru, kenaikan harga, musim).

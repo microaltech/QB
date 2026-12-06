@@ -120,6 +120,9 @@ route('/frameworks', p => pageFrameworks(p), 'accounting');
 route('/audit-pack', p => pageAuditPack(p), 'accounting');
 route('/automations', () => pageAutomations(), 'settings');
 route('/privacy', p => pageMyPrivacy(p), 'settings');
+route('/cloud-backup', p => pageCloudBackup(p), 'settings');
+route('/rentals', p => pageRentals(p), 'sales');
+route('/rolling-forecast', p => pageForecast(p), 'accounting');
 route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 
