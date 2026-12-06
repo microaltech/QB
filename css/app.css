@@ -494,7 +494,7 @@ pre.code { background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8p
 code { font-size: 12px; }
 
 /* ---------- Kasir (POS) ---------- */
-.pos { display: grid; grid-template-columns: 1fr 380px; gap: 16px; align-items: start; }
+.pos-layout { display: grid; grid-template-columns: 1fr 380px; gap: 16px; align-items: start; }
 .pos-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; max-height: calc(100vh - 220px); overflow: auto; }
 .pos-item { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: #fff; cursor: pointer; min-height: 86px; font: inherit; }
 .pos-item:hover { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
@@ -503,7 +503,7 @@ code { font-size: 12px; }
 .pos-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .pos-lines td { padding: 6px 4px; vertical-align: middle; }
 .pos-lines .qty { display: flex; align-items: center; gap: 2px; } .pos-lines .qty input { width: 52px; text-align: center; }
-.pos .totals { margin: 10px 0; }
+.pos-layout .totals { margin: 10px 0; }
 .pos-change { font-size: 16px; margin: 6px 0; } .pos-change b { font-size: 20px; }
 .pos-quick { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 12px; }
 .btn.block { width: 100%; justify-content: center; }
@@ -511,7 +511,7 @@ code { font-size: 12px; }
 .receipt58 .c { text-align: center; } .receipt58 .r { float: right; } .receipt58 > div { clear: both; }
 .receipt58 hr { border: 0; border-top: 1px dashed #000; margin: 6px 0; }
 @media print { .print-receipt .receipt58 { width: 58mm; padding: 0; } @page { margin: 6mm; } }
-@media (max-width: 900px) { .pos, .doc-settings { grid-template-columns: 1fr; } .pos-cart { position: static; } }
+@media (max-width: 900px) { .pos-layout, .doc-settings { grid-template-columns: 1fr; } .pos-cart { position: static; } }
 
 /* ---------- Proyeksi kas, fiskal, riwayat ---------- */
 .fc-chart { display: flex; align-items: flex-end; gap: 6px; height: 160px; padding: 10px 0 22px; border-bottom: 1px solid var(--border); margin: 10px 0 16px; }

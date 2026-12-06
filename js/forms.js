@@ -906,6 +906,7 @@ function openContactForm(kind, id, onSaved) {
     ${kind === 'customer' && DB.employees.some(e => e.commissionPct != null && e.commissionPct !== '') ? field('Sales penanggung jawab', `<select class="input" name="repId">${options(salesReps(c.repId), c.repId || '', { blank: '— Tidak ada —' })}</select>`) : ''}
     ${kind === 'vendor' ? field('Bank', `<input class="input" name="bankName" value="${esc(c.bankName || '')}" placeholder="BCA / Mandiri / BNI …">`) + field('No. rekening', `<input class="input" name="bankAcct" value="${esc(c.bankAcct || '')}" inputmode="numeric">`) + field('Atas nama rekening', `<input class="input" name="bankHolder" value="${esc(c.bankHolder || '')}">`) + field('Kode bank (untuk transfer antarbank)', `<input class="input" name="bankCode" value="${esc(c.bankCode || '')}" placeholder="mis. 014 BCA, 008 Mandiri">`) : ''}
     ${kind === 'customer' ? field('Batas kredit (Rp, kosong = tanpa batas)', `<input class="input num" type="number" min="0" step="any" name="creditLimit" value="${esc(c.creditLimit ?? '')}">`) + `<label class="check"><input type="checkbox" name="dunningOff" ${c.dunningOff ? 'checked' : ''}> Jangan kirim penagihan otomatis</label>` : ''}
+    ${typeof GROUP_PEERS !== 'undefined' && (GROUP_PEERS.length || c.intercoCompanyId) ? field('Perusahaan dalam grup (antar-perusahaan)', `<select class="input" name="intercoCompanyId"><option value="">— Bukan perusahaan grup —</option>${[...GROUP_PEERS, ...(c.intercoCompanyId && !GROUP_PEERS.some(p => p.id === c.intercoCompanyId) ? [{ id: c.intercoCompanyId, name: '(tidak lagi dalam grup)' }] : [])].map(p => `<option value="${esc(p.id)}" ${p.id === c.intercoCompanyId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`, 'span2') + `<p class="muted small span2">${kind === 'customer' ? 'Faktur ke pelanggan ini otomatis menjadi tagihan di perusahaan grup tersebut, dan pembayarannya di sana tercatat sebagai penerimaan di sini.' : 'Tagihan dari perusahaan grup dibuat otomatis saat mereka menerbitkan faktur.'}</p>` : ''}
     ${field('Catatan', `<textarea class="input" name="notes" rows="2">${esc(c.notes)}</textarea>`, 'span2')}
     ${src ? `<label class="check span2"><input type="checkbox" name="active" ${c.active !== false ? 'checked' : ''}> Aktif</label>` : ''}
   </form>`;
@@ -922,6 +923,7 @@ function openContactForm(kind, id, onSaved) {
     if (kind === 'vendor') Object.assign(out, { bankName: (d.bankName || '').trim(), bankAcct: (d.bankAcct || '').replace(/[^\d]/g, ''), bankHolder: (d.bankHolder || '').trim(), bankCode: (d.bankCode || '').trim() });
     if (kind === 'customer') { out.creditLimit = d.creditLimit === '' || d.creditLimit == null ? null : Math.max(0, num(d.creditLimit)); out.dunningOff = !!d.dunningOff; }
     if (d.currency) out.currency = d.currency;
+    if ('intercoCompanyId' in d) out.intercoCompanyId = d.intercoCompanyId || '';
     try { out = await putRecord(coll, out); } catch (e) { toast(errMsg(e), 'err'); return; }
     toast(label + ' tersimpan'); m.close();
     if (onSaved) onSaved(out); else refresh();

@@ -97,4 +97,16 @@ function listAccounts(data, types) {
   return JSON.parse(vm.runInContext(`(() => { DB = normalizeDB(__data); ensureSysAccounts(DB); return JSON.stringify(DB.accounts.filter(a => !a.inactive && __types.includes(a.type)).map(a => ({ id: a.id, code: a.code || '', name: a.name, type: a.type }))); })()`, cached, { timeout: 5000 }));
 }
 function txnCollections() { if (!cached) cached = makeContext(); return JSON.parse(vm.runInContext('JSON.stringify(COLLECTION)', cached)); }
-module.exports = { txnCollections, runReport, runQuery, listAccounts, makeContext };
+/* Jalankan satu ekspresi klien atas data perusahaan (hasil harus bisa di-JSON-kan) */
+function runExpr(data, expr, args = {}) {
+  if (!cached) cached = makeContext();
+  const ctx = cached;
+  ctx.__data = data; ctx.__args = JSON.parse(JSON.stringify(args || {}));
+  return JSON.parse(vm.runInContext(`(() => {
+    DB = normalizeDB(__data); _ledger = null; if (typeof _stock !== 'undefined') _stock = null;
+    ensureSysAccounts(DB);
+    const a = __args;
+    return JSON.stringify(${expr});
+  })()`, ctx, { timeout: 20000 }));
+}
+module.exports = { txnCollections, runReport, runQuery, runExpr, listAccounts, makeContext };

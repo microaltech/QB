@@ -41,7 +41,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   const purgeTimer = setInterval(() => A.purgeExpired(db), 3600000);
   purgeTimer.unref();
   /* Tugas latar per jam: cadangan otomatis harian + pengingat faktur otomatis */
-  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runDunning().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); }, 3600000) : null;
+  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runDunning().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); runTaxReminders().catch(e => console.error(e)); }, 3600000) : null;
   if (hourly) hourly.unref();
   const bootTimer = timers ? setTimeout(() => { try { autoSnapshots(); } catch (e) { console.error(e); } }, 5000) : null;
   if (bootTimer) bootTimer.unref();
@@ -647,6 +647,103 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     return { companies: [user.company_id, ...g.members].map(cid => { const c = getCompany(cid); const collections = {}; for (const coll of COLLECTIONS) collections[coll] = listRecs(cid, coll); return { id: cid, name: c.name, settings: JSON.parse(c.settings || '{}'), collections }; }) };
   });
 
+  /* ---------- Transaksi antar-perusahaan otomatis ---------- */
+  const groupPeers = cid => {
+    const g = groupOf(cid), ids = new Set(g.members);
+    if (g.parent) { ids.add(g.parent); for (const m of groupOf(g.parent).members) ids.add(m); }
+    ids.delete(cid);
+    return [...ids].filter(id => getCompany(id));
+  };
+  on('GET', '/api/group/peers', true, ({ user }) => ({ peers: groupPeers(user.company_id).map(id => ({ id, name: getCompany(id).name })) }));
+  on('GET', '/api/interco/log', true, ({ user }) => { needRole(user, 'admin'); return { log: kvGet(user.company_id, 'interco_log') || [] }; });
+  const icLog = (cid, ok, msg) => { const l = kvGet(cid, 'interco_log') || []; l.unshift({ at: now(), ok, msg }); kvSet(cid, 'interco_log', l.slice(0, 100)); };
+  const icSys = cid => ({ company_id: cid, id: null, name: 'Antar-perusahaan', role: 'admin' });
+  const revOf = (cid, coll, id) => db.prepare('SELECT rev FROM records WHERE company_id = ? AND coll = ? AND id = ? AND deleted = 0').get(cid, coll, id)?.rev || 0;
+  const icNum = v => Number(v) || 0;
+  /* Hapus dokumen cermin bila belum dibayar */
+  function icRemove(m, why) {
+    if (!getRec(m.cid, m.coll, m.id)) return true;
+    if (isReferenced(m.cid, m.coll, m.id)) { icLog(m.cid, false, `${why}: dokumen cermin ${m.id} tidak dihapus karena sudah ada pembayaran`); return false; }
+    const ctx = {};
+    tx(db, () => deleteRecord(icSys(m.cid), m.coll, m.id, revOf(m.cid, m.coll, m.id), ctx));
+    icLog(m.cid, true, `${why}: dokumen cermin dihapus`);
+    setImmediate(() => fireHooks(m.cid, ctx.changes));
+    return true;
+  }
+  function icMirrorInvoice(cid, c, peers) {
+    const map = kvGet(cid, 'interco_map') || {}, key = 'inv:' + c.id, prev = map[key];
+    const inv = c.data, srcName = getCompany(cid).name;
+    const cust = c.action !== 'delete' && getRec(cid, 'customers', inv.customerId);
+    const target = cust && cust.intercoCompanyId && peers.has(cust.intercoCompanyId) ? cust.intercoCompanyId : null;
+    const save = () => kvSet(cid, 'interco_map', map);
+    if (prev && prev.cid !== target) { if (icRemove(prev, `Faktur ${inv.number || ''} dari ${srcName} ${c.action === 'delete' ? 'dihapus' : 'tidak lagi antar-perusahaan'}`)) { delete map[key]; save(); } }
+    if (!target) return;
+    const tco = settingsOf(target);
+    if (tco.interco?.off) { icLog(cid, false, `Faktur ${inv.number}: pencerminan dimatikan di ${getCompany(target).name}`); return; }
+    const billId = 'ic-' + c.id, cur = getRec(target, 'bills', billId);
+    if (cur && isReferenced(target, 'bills', billId)) { icLog(cid, false, `Faktur ${inv.number}: tagihan di ${getCompany(target).name} sudah dibayar, tidak diperbarui`); icLog(target, false, `Faktur ${inv.number} dari ${srcName} berubah, tetapi tagihan sudah dibayar — sesuaikan manual`); return; }
+    const ctx = {}, sys = icSys(target);
+    const tItems = listRecs(target, 'items'), tAccts = listRecs(target, 'accounts'), sItems = listRecs(cid, 'items');
+    const defExp = (tco.interco?.expenseAcct && tAccts.find(a => a.id === tco.interco.expenseAcct)?.id) || (tAccts.find(a => a.type === 'expense' && a.active !== false) || {}).id;
+    const disc = 1 - icNum(inv.discountPct) / 100;
+    const lines = (inv.lines || []).filter(l => icNum(l.qty) * icNum(l.rate)).map(l => {
+      const si = l.itemId && sItems.find(i => i.id === l.itemId);
+      const ti = si && tItems.find(i => (si.sku && i.sku === si.sku) || String(i.name).toLowerCase() === String(si.name).toLowerCase());
+      const rate = Math.round(icNum(l.rate) * disc * 100) / 100;
+      return ti && ti.type !== 'bundle' ? { itemId: ti.id, desc: l.desc || ti.name, qty: icNum(l.qty), rate, taxable: !!l.taxable } : { acct: defExp, desc: l.desc || (si ? si.name : ''), qty: icNum(l.qty), rate, taxable: !!l.taxable };
+    });
+    tx(db, () => {
+      let v = listRecs(target, 'vendors').find(x => x.intercoCompanyId === cid);
+      if (!v) {
+        const names = new Set(listRecs(target, 'vendors').map(x => String(x.name).toLowerCase()));
+        let name = srcName; if (names.has(name.toLowerCase())) name += ' (grup)';
+        v = { id: A.newId(), name, company: srcName, intercoCompanyId: cid, terms: icNum(inv.terms), active: true, created: now() };
+        writeRecord(sys, 'vendors', v.id, v, 0, ctx);
+      }
+      const bill = Object.assign({}, cur || {}, { id: billId, number: String(inv.number || ''), vendorId: v.id, date: inv.date, dueDate: inv.dueDate || inv.date, terms: icNum(inv.terms), taxRate: icNum(inv.taxRate), lines, memo: `Otomatis dari faktur ${inv.number || ''} · ${srcName}`, currency: inv.currency || 'IDR', fxRate: inv.fxRate || 1, intercoSrc: { cid, coll: 'invoices', id: c.id }, created: cur?.created || now() });
+      writeRecord(sys, 'bills', billId, bill, revOf(target, 'bills', billId), ctx);
+    });
+    map[key] = { cid: target, coll: 'bills', id: billId }; save();
+    icLog(cid, true, `Faktur ${inv.number} → tagihan di ${getCompany(target).name}`);
+    icLog(target, true, `Tagihan ${inv.number} dari ${srcName} ${cur ? 'diperbarui' : 'dibuat'} otomatis`);
+    setImmediate(() => fireHooks(target, ctx.changes));
+  }
+  function icMirrorBillPayment(cid, c, peers) {
+    const map = kvGet(cid, 'interco_map') || {}, key = 'bp:' + c.id, prev = map[key];
+    const bp = c.data, myName = getCompany(cid).name;
+    const src = [];
+    if (c.action !== 'delete') for (const a of bp.applied || []) { const b = getRec(cid, 'bills', a.docId); if (b?.intercoSrc && peers.has(b.intercoSrc.cid) && getRec(b.intercoSrc.cid, 'invoices', b.intercoSrc.id)) src.push({ a, b }); }
+    const target = src.length ? src[0].b.intercoSrc.cid : null;
+    const save = () => kvSet(cid, 'interco_map', map);
+    if (prev && prev.cid !== target) { if (icRemove(prev, `Pembayaran ${bp.number || ''} dari ${myName} ${c.action === 'delete' ? 'dihapus' : 'berubah'}`)) { delete map[key]; save(); } }
+    if (!target) return;
+    const tco = settingsOf(target);
+    if (tco.interco?.off) return;
+    const mine = src.filter(x => x.b.intercoSrc.cid === target);
+    const invs = mine.map(x => getRec(target, 'invoices', x.b.intercoSrc.id));
+    const tAccts = listRecs(target, 'accounts');
+    const dep = (tco.interco?.depositAcct && tAccts.find(a => a.id === tco.interco.depositAcct)?.id) || (tAccts.find(a => a.type === 'bank' && a.active !== false) || {}).id;
+    const payId = 'ic-' + c.id, cur = getRec(target, 'payments', payId), ctx = {};
+    const applied = mine.map((x, i) => ({ docId: invs[i].id, amount: icNum(x.a.amount), pph: icNum(x.a.pph) }));
+    const pay = Object.assign({}, cur || {}, { id: payId, number: 'IC-' + (bp.number || c.id.slice(-6)), date: bp.date, customerId: invs[0].customerId, depositAcct: dep, method: 'Transfer antar-perusahaan', memo: `Otomatis dari pembayaran ${bp.number || ''} · ${myName}`, applied, amount: Math.round(applied.reduce((s, a) => s + a.amount, 0) * 100) / 100, currency: bp.currency || 'IDR', fxRate: bp.fxRate || 1, intercoSrc: { cid, coll: 'billPayments', id: c.id }, created: cur?.created || now() });
+    tx(db, () => writeRecord(icSys(target), 'payments', payId, pay, revOf(target, 'payments', payId), ctx));
+    map[key] = { cid: target, coll: 'payments', id: payId }; save();
+    icLog(cid, true, `Pembayaran ${bp.number || ''} → penerimaan di ${getCompany(target).name}`);
+    icLog(target, true, `Penerimaan ${pay.number} dari ${myName} ${cur ? 'diperbarui' : 'dicatat'} otomatis`);
+    setImmediate(() => fireHooks(target, ctx.changes));
+  }
+  function intercoSync(cid, changes) {
+    const rel = changes.filter(c => (c.coll === 'invoices' || c.coll === 'billPayments') && !c.data?.intercoSrc);
+    if (!rel.length) return;
+    const peers = new Set(groupPeers(cid));
+    const map = kvGet(cid, 'interco_map') || {};
+    for (const c of rel) {
+      if (!peers.size && !map[(c.coll === 'invoices' ? 'inv:' : 'bp:') + c.id]) continue;
+      try { (c.coll === 'invoices' ? icMirrorInvoice : icMirrorBillPayment)(cid, c, peers); }
+      catch (e) { icLog(cid, false, `${c.coll === 'invoices' ? 'Faktur' : 'Pembayaran'} ${c.data?.number || c.id}: ${e.message}`); }
+    }
+  }
+
   /* ---------- Portal pelanggan (tanpa login, lewat tautan rahasia) ---------- */
   on('POST', '/api/portal', true, ({ user, body }) => {
     notApi(user);
@@ -1156,6 +1253,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   }
   function fireHooks(cid, changes) {
     if (!changes || !changes.length) return;
+    try { intercoSync(cid, changes); } catch (e) { console.error(e); }
     const hooks = db.prepare('SELECT * FROM webhooks WHERE company_id = ? AND active = 1').all(cid);
     if (!hooks.length) return;
     for (const h of hooks) {
@@ -1531,6 +1629,37 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     return out;
   }
 
+  /* ---------- Pengingat tenggat pajak (email ke admin) ---------- */
+  async function runTaxReminders(at = new Date(), onlyCid = null) {
+    const out = { sent: 0, failed: 0 };
+    const today = new Date(at.getTime() + 7 * 3600000).toISOString().slice(0, 10); // WIB
+    for (const c of db.prepare('SELECT id, name, settings FROM companies').all()) {
+      if (onlyCid && c.id !== onlyCid) continue;
+      const set = JSON.parse(c.settings || '{}');
+      if (!set.taxRemind) continue;
+      let cfg; try { cfg = smtpCfg(c.id); } catch (_) { continue; }
+      const sent = kvGet(c.id, 'tax_reminded') || {};
+      let due; try { due = RV.runExpr(exportData(c.id), 'taxRemindersDue(a.today)', { today }); } catch (e) { console.error(e); continue; }
+      due = due.filter(t => !sent[t.key]);
+      if (!due.length) continue;
+      const to = db.prepare(`SELECT email FROM users WHERE company_id = ? AND role = 'admin' AND active = 1`).all(c.id).map(u => u.email).filter(Boolean);
+      if (!to.length) continue;
+      const fmt = n => n == null ? '' : 'Rp ' + Math.round(n).toLocaleString('id-ID');
+      const lines = due.map(t => `• ${t.label} — masa ${t.period} — tenggat ${t.date.split('-').reverse().join('/')}${t.amount > 0 ? ' — perkiraan ' + fmt(t.amount) : ''}`);
+      const subject = `Pengingat pajak: ${due.length} tenggat segera · ${c.name}`;
+      const text = `Tenggat pajak ${c.name} dalam beberapa hari ke depan:\n\n${lines.join('\n')}\n\nTandai selesai di BukuKas › Akuntansi › Kalender pajak.`;
+      try {
+        await mail.sendMail(cfg, { to: to.join(', '), subject, text, html: R.emailDocHTML({ co: { ...set, name: c.name }, intro: text, html: '' }) });
+        logMail(c.id, 'Otomatis', 'tax', null, null, null, to.join(', '), subject);
+        for (const t of due) sent[t.key] = today;
+        for (const k of Object.keys(sent)) if (sent[k] < new Date(at.getTime() - 120 * 86400000).toISOString().slice(0, 10)) delete sent[k];
+        kvSet(c.id, 'tax_reminded', sent); out.sent++;
+      } catch (e) { logMail(c.id, 'Otomatis', 'tax', null, null, null, to.join(', '), subject, e); out.failed++; }
+    }
+    return out;
+  }
+  on('POST', '/api/tax-reminders/run', true, async ({ user }) => { needRole(user, 'admin'); notApi(user); return runTaxReminders(new Date(), user.company_id); });
+
   /* ---------- Pengguna ---------- */
   function cleanPerms(p) {
     if (!p || typeof p !== 'object' || !P.PRESETS[p.preset]) return null;
@@ -1693,7 +1822,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
 
   const server = http.createServer((req, res) => { handle(req, res); });
   server.on('close', () => { clearInterval(purgeTimer); if (hourly) clearInterval(hourly); if (bootTimer) clearTimeout(bootTimer); try { db.close(); } catch (_) { /* abaikan */ } });
-  return { server, db, runAutoReminders, runDunning, autoSnapshots, runScheduledReports };
+  return { server, db, runAutoReminders, runDunning, autoSnapshots, runScheduledReports, runTaxReminders };
 }
 
 if (require.main === module) {

@@ -267,6 +267,7 @@ function enterApp() {
   document.body.classList.toggle('role-viewer', !can('write'));
   updateChrome();
   if (isRemote()) startSync();
+  if (isRemote() && typeof loadGroupPeers === 'function') loadGroupPeers();
   render();
   clearInterval(API.recurTimer);
   const auto = async () => { await runRecurring(); if (typeof runSubscriptions === 'function') await runSubscriptions(); };
