@@ -1,6 +1,6 @@
 /* BukuKas service worker — network-first, cache sebagai cadangan offline.
    Permintaan /api dan /p/ tidak pernah di-cache. */
-const CACHE = 'bukukas-v2';
+const CACHE = 'bukukas-v3';
 /* Simpan kerangka aplikasi (index.html + semua skrip & gaya yang dirujuknya) saat dipasang,
    agar aplikasi bisa dibuka offline sejak kunjungan pertama */
 self.addEventListener('install', e => {
@@ -26,4 +26,18 @@ self.addEventListener('fetch', e => {
     if (res.ok && res.type === 'basic') { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
     return res;
   }).catch(() => caches.match(req).then(r => r || (req.mode === 'navigate' ? caches.match('./') || caches.match('index.html') : Response.error()))));
+});
+/* Notifikasi push dari server (Web Push) */
+self.addEventListener('push', e => {
+  let m = {}; try { m = e.data ? e.data.json() : {}; } catch (_) { m = { body: e.data && e.data.text() }; }
+  const title = m.title || 'BukuKas';
+  e.waitUntil(self.registration.showNotification(title, { body: [m.body, m.company].filter(Boolean).join(' · '), tag: m.tag || 'bukukas', data: { url: m.url || '/#/' }, icon: 'icon.svg', badge: 'icon.svg' }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const url = new URL((e.notification.data && e.notification.data.url) || '/#/', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    for (const c of list) if (new URL(c.url).origin === self.location.origin) { c.focus(); return c.navigate ? c.navigate(url) : null; }
+    return self.clients.openWindow(url);
+  }));
 });
