@@ -977,6 +977,7 @@ function openAccountForm(id) {
     ${field('Nama akun *', `<input class="input" name="name" value="${esc(a.name)}">`, 'span2')}
     ${field('Deskripsi', `<textarea class="input" name="desc" rows="2">${esc(a.desc)}</textarea>`, 'span2')}
     ${src && !src.sys ? `<label class="check"><input type="checkbox" name="active" ${a.active !== false ? 'checked' : ''}> Aktif</label>` : ''}
+    <label class="check span2"><input type="checkbox" name="interco" ${a.interco ? 'checked' : ''}> Akun antar-perusahaan grup (dieliminasi pada laporan konsolidasi)</label>
     ${src?.sys ? '<p class="muted small span2">Akun sistem: tipe tidak dapat diubah dan akun tidak dapat dinonaktifkan.</p>' : ''}
   </form>`;
   const m = openModal({ title: src ? 'Ubah akun' : 'Akun baru', size: 'md', body, footer: `<button class="btn" data-close>Batal</button><button class="btn primary" data-ok>Simpan</button>` });
@@ -985,7 +986,7 @@ function openAccountForm(id) {
     const d = formData(f);
     if (!d.name.trim()) { toast('Nama akun wajib diisi', 'err'); return; }
     if (d.code && DB.accounts.some(x => x.code === d.code.trim() && x.id !== id)) { toast('Kode akun sudah digunakan', 'err'); return; }
-    const out = Object.assign({}, src || { id: uid(), sys: null }, { code: d.code.trim(), name: d.name.trim(), desc: d.desc });
+    const out = Object.assign({}, src || { id: uid(), sys: null }, { code: d.code.trim(), name: d.name.trim(), desc: d.desc, interco: !!d.interco });
     if (!(src?.sys || hasTx)) out.type = d.type;
     if (src && !src.sys) out.active = d.active; else if (!src) out.active = true;
     try { await putRecord('accounts', out); } catch (e) { toast(errMsg(e), 'err'); return; }

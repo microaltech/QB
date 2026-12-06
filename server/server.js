@@ -556,6 +556,80 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     html(200, R.publicPage(docViewFor(link.company_id, link.coll, d), { nsfp: link.coll === 'invoices' ? d.fpNumber : '', payUrl: gw?.provider && gw.secretKey && link.coll === 'invoices' ? `/p/${token}/pay` : '', payMsg }));
   }
 
+  /* ---------- Bank feed: mutasi dikirim otomatis oleh agregator/skrip bank lewat API key ---------- */
+  on('POST', '/api/bank-feed/:acct', true, ({ user, params, body, ctx }) => {
+    if (user.role === 'viewer') throw new HttpError(403, 'API key hanya-baca tidak dapat mengirim mutasi');
+    const cid = user.company_id, acct = getRec(cid, 'accounts', params.acct);
+    if (!acct || !['bank', 'cc'].includes(acct.type)) throw new HttpError(404, 'Akun bank tidak ditemukan');
+    const list = Array.isArray(body.transactions) ? body.transactions : [];
+    if (!list.length || list.length > 1000) throw bad('Kirim 1–1000 transaksi dalam "transactions"');
+    const have = new Set(listRecs(cid, 'bankLines').filter(l => l.acct === acct.id).map(l => l.fp));
+    const out = { added: 0, duplicate: 0, invalid: 0 };
+    const at = now();
+    tx(db, () => {
+      for (const t of list) {
+        const ext = String(t.externalId || t.id || '').trim().slice(0, 120), date = String(t.date || '').slice(0, 10), amount = Math.round(Number(t.amount) * 100) / 100;
+        if (!ext || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !isFinite(amount) || !amount) { out.invalid++; continue; }
+        const fp = 'feed:' + ext;
+        if (have.has(fp)) { out.duplicate++; continue; }
+        have.add(fp);
+        const rec = { id: A.newId(), acct: acct.id, date, desc: String(t.description || t.desc || '').slice(0, 300), ref: String(t.reference || t.ref || '').slice(0, 80), amount, fp, status: 'review', importId: 'feed-' + at.slice(0, 10), importedAt: at, file: 'Bank feed' + (user.apiKey ? ' (' + user.name.replace(/^API: /, '') + ')' : '') };
+        writeRecord(user, 'bankLines', rec.id, rec, 0, ctx);
+        out.added++;
+      }
+    });
+    if (out.added) { audit(user, 'bankfeed', 'bankLines', null, `${out.added} mutasi masuk lewat bank feed ke ${acct.name}`); setImmediate(() => fireHooks(cid, ctx.changes)); }
+    return out;
+  });
+
+  /* ---------- Grup perusahaan untuk laporan konsolidasi ---------- */
+  const groupOf = cid => kvGet(cid, 'group') || { members: [], parent: null };
+  on('GET', '/api/group', true, ({ user }) => {
+    needRole(user, 'admin'); notApi(user);
+    const g = groupOf(user.company_id), inv = kvGet(user.company_id, 'group_invite');
+    return { parent: g.parent ? { id: g.parent, name: getCompany(g.parent)?.name || '?' } : null, members: g.members.map(id => ({ id, name: getCompany(id)?.name || '?' })), invite: inv && inv.exp > Date.now() ? { code: inv.code, exp: inv.exp } : null };
+  });
+  on('POST', '/api/group/invite', true, ({ user }) => {
+    needRole(user, 'admin'); notApi(user);
+    if (groupOf(user.company_id).parent) throw bad('Perusahaan ini sudah menjadi anggota grup lain');
+    const code = crypto.randomBytes(6).toString('base64url').toUpperCase().replace(/[^A-Z0-9]/g, 'X').slice(0, 8);
+    kvSet(user.company_id, 'group_invite', { code, exp: Date.now() + 7 * 86400000 });
+    audit(user, 'group', null, null, 'Membuat kode undangan grup');
+    return { code };
+  });
+  on('POST', '/api/group/join', true, ({ user, body }) => {
+    needRole(user, 'admin'); notApi(user);
+    const code = String(body.code || '').trim().toUpperCase();
+    const row = db.prepare("SELECT company_id, v FROM company_kv WHERE k = 'group_invite'").all().find(r => { const v = JSON.parse(r.v); return v.code === code && v.exp > Date.now(); });
+    if (!row) throw bad('Kode undangan tidak valid atau kedaluwarsa');
+    const parent = row.company_id, me = user.company_id;
+    if (parent === me) throw bad('Tidak dapat bergabung ke perusahaan sendiri');
+    const mine = groupOf(me);
+    if (mine.parent) throw bad('Perusahaan ini sudah menjadi anggota grup');
+    if (mine.members.length) throw bad('Perusahaan induk tidak dapat bergabung ke grup lain');
+    const pg = groupOf(parent);
+    if (!pg.members.includes(me)) pg.members.push(me);
+    kvSet(parent, 'group', pg); kvSet(me, 'group', { ...mine, parent });
+    audit(user, 'group', null, null, `Bergabung ke grup ${getCompany(parent).name} (data dapat dibaca admin induk untuk konsolidasi)`);
+    return { ok: true, parent: { id: parent, name: getCompany(parent).name } };
+  });
+  on('DELETE', '/api/group/members/:id', true, ({ user, params }) => {
+    needRole(user, 'admin'); notApi(user);
+    const me = user.company_id, other = params.id, g = groupOf(me);
+    if (g.members.includes(other)) { g.members = g.members.filter(x => x !== other); kvSet(me, 'group', g); const og = groupOf(other); og.parent = null; kvSet(other, 'group', og); }
+    else if (g.parent === other) { const pg = groupOf(other); pg.members = pg.members.filter(x => x !== me); kvSet(other, 'group', pg); g.parent = null; kvSet(me, 'group', g); }
+    else throw new HttpError(404, 'Bukan anggota grup');
+    audit(user, 'group', null, null, 'Memutus tautan grup perusahaan');
+    return { ok: true };
+  });
+  /* Data seluruh anggota grup (hanya admin perusahaan induk) */
+  on('GET', '/api/group/data', true, ({ user }) => {
+    needRole(user, 'admin'); notApi(user);
+    const g = groupOf(user.company_id);
+    if (!g.members.length) throw bad('Belum ada anggota grup');
+    return { companies: [user.company_id, ...g.members].map(cid => { const c = getCompany(cid); const collections = {}; for (const coll of COLLECTIONS) collections[coll] = listRecs(cid, coll); return { id: cid, name: c.name, settings: JSON.parse(c.settings || '{}'), collections }; }) };
+  });
+
   /* ---------- Portal pelanggan (tanpa login, lewat tautan rahasia) ---------- */
   on('POST', '/api/portal', true, ({ user, body }) => {
     notApi(user);

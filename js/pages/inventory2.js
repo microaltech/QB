@@ -43,7 +43,7 @@ function pageReceipts(params) {
   return pageHead('Penerimaan Barang', `<button class="btn primary" data-new="goodsReceipt">${icon('plus', 16)} Terima barang</button>`) + tabs(EXP_TABS, '#/receipts') + `
     <div class="stat-row"><div class="card stat"><span class="muted">Penerimaan belum ditagih</span><b>${unbilled.length}</b></div>
       <div class="card stat"><span class="muted">Nilai barang belum ditagih</span><b>${money(sum(unbilled, grnValue))}</b></div>
-      <a class="card stat" href="#/report/match3"><span class="muted">Saldo akun Barang Diterima Belum Ditagih</span><b>${money(-grni)}</b></a></div>
+      <a class="card stat" href="#/report/match3"><span class="muted">Saldo akun Barang Diterima Belum Ditagih</span><b>${money(grni)}</b></a></div>
     <div class="filters" data-filters><select class="input" name="status"><option value="">Semua</option><option value="open" ${st === 'open' ? 'selected' : ''}>Belum ditagih</option><option value="paid" ${st === 'paid' ? 'selected' : ''}>Sudah ditagih</option></select><input class="input search" name="q" placeholder="Cari pemasok / nomor" value="${esc(params.q || '')}"></div>` +
     dataTable([
       { h: 'Tanggal', f: g => fmtDate(g.date) },
@@ -390,7 +390,7 @@ Object.assign(REPORT_EXT, {
     }
     const cols = [{ h: 'PO', f: x => `<a href="#" data-open="purchaseOrder" data-id="${x.po.id}">${esc(x.po.number)}</a>` }, { h: 'Pemasok', f: x => esc(partyName('vendor', x.po.vendorId)) }, { h: 'Produk', f: x => esc(x.it.name) }, { h: 'Dipesan', cls: 'num', f: x => _nf.format(x.ord) }, { h: 'Diterima', cls: 'num', f: x => _nf.format(x.rec) }, { h: 'Ditagih', cls: 'num', f: x => _nf.format(x.billed) }, { h: 'Selisih harga', cls: 'num', f: x => x.priceVar ? `<span class="${x.priceVar > 0 ? 'neg' : ''}">${money(x.priceVar, false)}</span>` : '' }, { h: 'Status', f: x => x.issues.length ? `<span class="neg">${x.issues.join(' · ')}</span>` : x.direct ? '<span class="muted">Ditagih langsung tanpa penerimaan</span>' : '<span class="pos">Cocok</span>', csv: x => x.issues.join('; ') || (x.direct ? 'Ditagih langsung' : 'Cocok') }];
     const bad = rows.filter(x => x.issues.length).length;
-    r.html = `<p class="muted small">${rows.length} baris PO · <b class="${bad ? 'neg' : 'pos'}">${bad} perlu diperiksa</b>. Saldo akun Barang Diterima Belum Ditagih: <b>${money(-(sysAcct('grni') ? acctBalance(sysAcct('grni').id) : 0))}</b>.</p>` + gridTable(cols, rows.sort((a, b) => b.issues.length - a.issues.length));
+    r.html = `<p class="muted small">${rows.length} baris PO · <b class="${bad ? 'neg' : 'pos'}">${bad} perlu diperiksa</b>. Saldo akun Barang Diterima Belum Ditagih: <b>${money(sysAcct('grni') ? acctBalance(sysAcct('grni').id) : 0)}</b>.</p>` + gridTable(cols, rows.sort((a, b) => b.issues.length - a.issues.length));
     r.csv = gridCSV(cols, rows);
   },
   lot_exp(r, { asOf }) {

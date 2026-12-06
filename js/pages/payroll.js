@@ -3,7 +3,7 @@
    Karyawan & Gaji: penggajian (BPJS, PPh 21 TER), slip gaji,
    klaim biaya karyawan, waktu kerja (timesheet)
    ========================================================= */
-const PAY_TABS = [['#/payroll', 'Penggajian'], ['#/employees', 'Karyawan'], ['#/claims', 'Klaim Biaya'], ['#/time', 'Waktu Kerja']];
+const PAY_TABS = [['#/payroll', 'Penggajian'], ['#/employees', 'Karyawan'], ['#/loans', 'Kasbon'], ['#/claims', 'Klaim Biaya'], ['#/time', 'Waktu Kerja']];
 const periodLabel = p => p ? `${MONTHS_LONG[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}` : '';
 
 /* ---------- Karyawan ---------- */

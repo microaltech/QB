@@ -362,6 +362,7 @@ Authorization: Bearer bk_…
   "depositAcct": "1-1100", "fee": 4500, "feeAcct": "6-6900",
   "lines": [{ "sku": "KRS-01", "qty": 2, "price": 750000 }] }</pre>
         <p class="muted small">Pesanan dengan <code>externalId</code> yang sama tidak dicatat dua kali. Produk dicocokkan berdasarkan SKU; potongan marketplace dicatat sebagai beban.</p></div>
+      ${typeof bankFeedCard === 'function' ? bankFeedCard() : ''}
     </div></div>`;
 }
 async function bindIntegrations(root) {
