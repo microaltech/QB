@@ -10,8 +10,8 @@ const perm = mod => {
   return API.user?.access?.[mod] || (API.user?.role === 'admin' ? 'edit' : 'none');
 };
 const canMod = (mod, lvl = 'view') => lvl === 'edit' ? perm(mod) === 'edit' : perm(mod) !== 'none';
-const NAV_MODULE = { dashboard: 'reports', sales: 'sales', customers: 'sales', products: 'inventory', expenses: 'purchases', vendors: 'purchases', inventory: 'inventory', payroll: 'payroll', pos: 'pos', banking: 'banking', accounting: 'accounting', reports: 'reports', settings: null };
-const TYPE_MODULE_EXTRA = { customer: 'sales', vendor: 'purchases', item: 'inventory', employee: 'payroll', timeEntry: 'sales', recurring: 'accounting', asset: 'accounting', goodsReceipt: 'purchases', production: 'inventory', landedCost: 'inventory', employeeLoan: 'payroll' };
+const NAV_MODULE = { dashboard: 'reports', sales: 'sales', customers: 'sales', products: 'inventory', expenses: 'purchases', vendors: 'purchases', inventory: 'inventory', payroll: 'payroll', pos: 'pos', banking: 'banking', accounting: 'accounting', reports: 'reports', assistant: 'reports', settings: null };
+const TYPE_MODULE_EXTRA = { customer: 'sales', vendor: 'purchases', item: 'inventory', employee: 'payroll', timeEntry: 'sales', recurring: 'accounting', asset: 'accounting', goodsReceipt: 'purchases', production: 'inventory', landedCost: 'inventory', employeeLoan: 'payroll', aiReceipt: 'purchases' };
 const typeModule = t => TYPE_MODULE_EXTRA[t] || PERMS.COLL_MODULE[COLLECTION[t]] || null;
 function routeAllowed(nav) {
   const mod = NAV_MODULE[nav];

@@ -150,7 +150,7 @@ function contactDetail(kind, id, params) {
   const newBtns = isC ? newMenuButton(SALES_NEW, 'Transaksi baru', id)
     : newMenuButton(EXP_NEW, 'Transaksi baru', id);
   return `<div class="crumbs"><a href="#/${kind}s">${isC ? 'Pelanggan' : 'Pemasok'}</a> ›</div>` +
-    pageHead(esc(c.name), `${isC ? `<button class="btn" data-portal="${id}">${icon('link', 16)} Portal pelanggan</button><button class="btn" data-statement="${id}">${icon('print', 16)} Laporan rekening</button>` : ''}<button class="btn" data-contact="${kind}" data-id="${id}">${icon('edit', 16)} Ubah</button>${newBtns}`, esc(c.company || ''))
+    pageHead(esc(c.name), `${isC ? `<button class="btn" data-portal="${id}">${icon('link', 16)} Portal pelanggan</button><button class="btn" data-statement="${id}">${icon('print', 16)} Laporan rekening</button><button class="btn" data-wa-remind="${id}">WhatsApp</button>` : ''}<button class="btn" data-contact="${kind}" data-id="${id}">${icon('edit', 16)} Ubah</button>${newBtns}`, esc(c.company || ''))
     + `<div class="detail-grid">
       <div class="card"><dl class="dl">
         <dt>Email</dt><dd>${esc(c.email) || '—'}</dd><dt>Telepon</dt><dd>${esc(c.phone) || '—'}</dd>

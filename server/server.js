@@ -13,6 +13,7 @@ const A = require('./auth');
 const mail = require('./mail');
 const R = require('./render');
 const RV = require('./reportvm');
+const AI = require('./ai');
 
 const ROOT = path.resolve(__dirname, '..');
 const ROLES = ['admin', 'standard', 'viewer'];
@@ -22,6 +23,7 @@ const QUIET_AUDIT = new Set(['bankLines']); // terlalu banyak; diringkas lewat a
 const MAX_BODY = 25 * 1024 * 1024;
 const now = () => new Date().toISOString();
 const MAX_FILE = 10 * 1024 * 1024;
+const AI_PER_HOUR = +process.env.AI_PER_HOUR || 120;
 const RAW = Symbol('raw');
 const raw = (status, headers, body) => ({ [RAW]: true, status, headers, body });
 const SHAREABLE = new Set(['invoices', 'estimates', 'creditMemos', 'salesReceipts']);
@@ -1053,6 +1055,97 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const st = String(body.transaction_status);
     if (!(st === 'settlement' || (st === 'capture' && body.fraud_status !== 'challenge'))) return { ignored: true };
     return recordGatewayPayment('midtrans', orderId, body.gross_amount);
+  });
+
+  /* ---------- Asisten AI (Claude) ---------- */
+  const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
+  const TXN_COLL = RV.txnCollections();
+  const aiHits = new Map();
+  const aiLimit = cid => {
+    const t = Date.now(), list = (aiHits.get(cid) || []).filter(x => t - x < 3600e3);
+    if (list.length >= AI_PER_HOUR) throw new HttpError(429, `Batas ${AI_PER_HOUR} permintaan AI per jam untuk perusahaan ini tercapai`);
+    list.push(t); aiHits.set(cid, list);
+  };
+  const aiData = user => {
+    const data = exportData(user.company_id);
+    for (const coll of ['employees', 'payruns']) data[coll] = data[coll].map(d => redact(user, coll, d));
+    return data;
+  };
+  const aiFail = e => { throw e instanceof HttpError ? e : new HttpError(e.status || 500, e.message); };
+  on('GET', '/api/ai/status', true, () => ({ enabled: AI.enabled(), model: AI.enabled() ? AI.MODEL : null }));
+  on('POST', '/api/ai/receipt', true, async ({ user, body }) => {
+    notApi(user);
+    if (!P.canWrite(user, 'expenses') && !P.canWrite(user, 'bills') && !P.canWrite(user, 'expenseClaims')) throw new HttpError(403, 'Anda tidak memiliki akses untuk mencatat pengeluaran');
+    const f = db.prepare('SELECT * FROM files WHERE id = ? AND company_id = ?').get(String(body.fileId || ''), user.company_id);
+    if (!f) throw new HttpError(404, 'File tidak ditemukan');
+    if (f.size > 5 * 1024 * 1024 && f.mime !== 'application/pdf') throw bad('Gambar terlalu besar untuk dibaca AI (maks. 5 MB)');
+    aiLimit(user.company_id);
+    const data = aiData(user);
+    const accounts = RV.listAccounts(data, ['expense', 'cogs', 'oe']);
+    try { return { receipt: await AI.readReceipt({ bytes: f.data, mime: f.mime, accounts, today: today() }), accounts }; } catch (e) { aiFail(e); }
+  });
+  on('POST', '/api/ai/ask', true, async ({ user, body }) => {
+    notApi(user);
+    if (P.effective(user).reports === 'none') throw new HttpError(403, 'Asisten AI memerlukan akses ke modul laporan');
+    aiLimit(user.company_id);
+    const data = aiData(user), access = P.effective(user);
+    const hidden = new Set(Object.entries(TXN_COLL).filter(([, coll]) => P.COLL_MODULE[coll] && access[P.COLL_MODULE[coll]] === 'none').map(([t]) => t));
+    const run = async (name, input) => {
+      if (name === 'run_report') {
+        const key = String(input.key || '');
+        if (!/^\w{1,40}$/.test(key)) throw new Error('Kunci laporan tidak valid');
+        const r = RV.runReport(data, key, { p: input.period || undefined, from: input.from, to: input.to });
+        return { title: r.title, sub: r.sub, csv: r.csv || '(laporan ini tidak memiliki versi CSV)' };
+      }
+      if (name === 'search_transactions' && input.type && hidden.has(input.type)) throw new Error('Pengguna tidak memiliki akses ke jenis transaksi ini');
+      const out = RV.runQuery(data, name, input);
+      if (name === 'search_transactions' && hidden.size) out.rows = out.rows.filter(r => !hidden.has(r.type));
+      return out;
+    };
+    try { return await AI.ask({ question: body.question, history: body.history, run, companyName: getCompany(user.company_id).name, today: today() }); } catch (e) { aiFail(e); }
+  });
+
+  /* ---------- WhatsApp Business (Cloud API) ---------- */
+  const WA_BASE = process.env.WA_API_BASE || 'https://graph.facebook.com/v21.0';
+  const waCfg = cid => kvGet(cid, 'whatsapp') || null;
+  const waPublic = c => ({ configured: !!(c && c.phoneNumberId && c.token), phoneNumberId: c?.phoneNumberId || '', template: c?.template || '', lang: c?.lang || 'id', tokenSet: !!c?.token });
+  on('GET', '/api/wa/status', true, ({ user }) => ({ configured: waPublic(waCfg(user.company_id)).configured }));
+  on('GET', '/api/wa/settings', true, ({ user }) => { needRole(user, 'admin'); return waPublic(waCfg(user.company_id)); });
+  on('PUT', '/api/wa/settings', true, ({ user, body }) => {
+    needRole(user, 'admin'); notApi(user);
+    const prev = waCfg(user.company_id) || {};
+    const phoneNumberId = String(body.phoneNumberId || '').trim();
+    if (phoneNumberId && !/^\d{5,25}$/.test(phoneNumberId)) throw bad('Phone number ID harus berupa angka');
+    const template = String(body.template || '').trim();
+    if (template && !/^[a-z0-9_]{1,512}$/.test(template)) throw bad('Nama template hanya huruf kecil, angka, dan garis bawah');
+    const c = { phoneNumberId, template, lang: /^[a-z]{2}(_[A-Z]{2})?$/.test(body.lang || '') ? body.lang : 'id', token: body.token ? String(body.token).trim().slice(0, 1000) : prev.token || '' };
+    if (body.clear) { c.token = ''; c.phoneNumberId = ''; }
+    kvSet(user.company_id, 'whatsapp', c);
+    audit(user, 'settings', null, null, 'Mengubah pengaturan WhatsApp');
+    return waPublic(c);
+  });
+  const waTo = p => { let d = String(p || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '62' + d.slice(1); else if (d.startsWith('8')) d = '62' + d; return d; };
+  on('POST', '/api/wa/send', true, async ({ user, body }) => {
+    if (user.role === 'viewer') throw new HttpError(403, 'Peran Anda hanya dapat melihat data');
+    const c = waCfg(user.company_id);
+    if (!c || !c.phoneNumberId || !c.token) throw new HttpError(409, 'WhatsApp Business belum diatur');
+    const to = waTo(body.to);
+    if (!/^\d{8,15}$/.test(to)) throw bad('Nomor WhatsApp tidak valid');
+    const text = String(body.text || '').trim().slice(0, 4000);
+    if (!text) throw bad('Pesan kosong');
+    const coll = /^\w{1,40}$/.test(body.coll || '') ? body.coll : null, docId = body.docId ? String(body.docId).slice(0, 64) : null;
+    const msg = c.template
+      ? { messaging_product: 'whatsapp', to, type: 'template', template: { name: c.template, language: { code: c.lang || 'id' }, components: [{ type: 'body', parameters: [{ type: 'text', text: text.replace(/\s*\n\s*/g, ' ').slice(0, 1000) }] }] } }
+      : { messaging_product: 'whatsapp', to, type: 'text', text: { body: text, preview_url: true } };
+    let err = null, id = null;
+    try {
+      const r = await fetch(`${WA_BASE}/${encodeURIComponent(c.phoneNumberId)}/messages`, { method: 'POST', headers: { Authorization: 'Bearer ' + c.token, 'Content-Type': 'application/json' }, body: JSON.stringify(msg), signal: AbortSignal.timeout(15000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) err = new Error(j?.error?.message || 'WhatsApp API ' + r.status); else id = j?.messages?.[0]?.id || null;
+    } catch (e) { err = new Error('Tidak dapat menghubungi WhatsApp API'); }
+    logMail(user.company_id, user.name, 'whatsapp', coll, docId, null, '+' + to, text.slice(0, 120), err);
+    if (err) throw new HttpError(502, 'Gagal mengirim WhatsApp: ' + err.message);
+    return { ok: true, id };
   });
 
   /* ---------- Laporan terjadwal via email ---------- */

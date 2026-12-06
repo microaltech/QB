@@ -4,7 +4,7 @@ Aplikasi pembukuan berbasis web bergaya *QuickBooks Online*: double-entry, Bahas
 
 ## Menjalankan (mode server, multi-pengguna)
 
-Butuh **Node.js 22.5+**. Tidak ada dependensi npm: server memakai `node:http` dan SQLite bawaan Node (`node:sqlite`).
+Butuh **Node.js 22.5+**. Server memakai `node:http` dan SQLite bawaan Node (`node:sqlite`). Satu-satunya paket npm, `@anthropic-ai/sdk`, bersifat opsional dan hanya dipakai Asisten AI (`npm install` untuk memasangnya).
 
 ```bash
 npm start                 # http://localhost:3000
@@ -18,6 +18,9 @@ Buka `http://localhost:3000`, klik **Daftarkan perusahaan**. Akun pertama menjad
 | `PORT` | `3000` | Port HTTP |
 | `DB_FILE` | `data/bukukas.db` | Lokasi file database SQLite (cadangkan file ini) |
 | `COOKIE_SECURE` | — | Set `1` bila dijalankan di balik HTTPS (cookie sesi `Secure`) |
+| `ANTHROPIC_API_KEY` | — | Kunci Claude API untuk Asisten AI (tanya-jawab keuangan & baca struk). Tanpa ini fitur AI nonaktif; kunci hanya dipakai server |
+| `AI_MODEL` | `claude-opus-5-5` | Model Claude yang dipakai Asisten AI |
+| `AI_PER_HOUR` | `120` | Batas permintaan AI per perusahaan per jam |
 | `PUBLIC_URL` | — | Alamat publik aplikasi (mis. `https://buku.perusahaan.co.id`) untuk tautan di email dan alamat kembali/callback pembayaran online (Xendit/Midtrans harus dapat menjangkau `https://…/api/pay/callback/<penyedia>`); bila kosong diambil dari alamat yang dipakai pengguna |
 
 Untuk produksi, jalankan di balik reverse proxy HTTPS (mis. Nginx/Caddy). Server membuat **cadangan otomatis harian** (14 terakhir disimpan) di dalam database; tetap salin `data/bukukas.db` ke tempat lain secara berkala.
@@ -90,6 +93,26 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Pembayaran online** | Tombol *Bayar sekarang* di tautan faktur lewat Xendit (Invoice) atau Midtrans (Snap) — QRIS, virtual account, e-wallet; callback terverifikasi otomatis mencatat pembayaran |
 | **Integrasi** | API key (Bearer), webhook keluar bertanda tangan HMAC-SHA256, endpoint impor pesanan marketplace (idempoten per `externalId`, cocok SKU, potongan marketplace sebagai beban) |
 | **Aplikasi (PWA)** | Dapat dipasang di ponsel/desktop, tombol *Foto struk* langsung dari kamera membuat pengeluaran dengan lampiran |
+| **Hak akses per modul** | Peran siap pakai (kasir, sales, pembelian, HR, staf akuntansi) atau kustom: tidak ada / lihat / ubah untuk tiap modul; ditegakkan di server dan menu |
+| **Keamanan login** | 2FA dengan kode QR dan 10 kode cadangan sekali pakai |
+| **Pajak karyawan** | e-Bupot PPh 21 (XML), rekap iuran BPJS, bukti potong 1721-A1 |
+| **Barcode** | Label barcode/QR produk siap cetak, pindai dengan kamera di kasir dan stok opname |
+| **Portal pelanggan** | Tautan pribadi per pelanggan: daftar faktur, bayar online, setujui penawaran; dapat dikirim lewat WhatsApp/email |
+| **Harga & promo** | Daftar harga per pelanggan, harga bertingkat per kuantitas, promo diskon berjangka |
+| **Komisi sales** | Sales per pelanggan/faktur, persentase komisi, laporan komisi, isi otomatis ke penggajian |
+| **Uang muka (DP)** | Faktur DP dari pesanan penjualan dicatat ke Uang Muka Pelanggan dan dipotong otomatis di faktur pelunasan |
+| **Penerimaan barang & 3-way match** | Penerimaan barang dari PO (akun Barang Diterima Belum Ditagih), tagihan dari penerimaan, laporan PO–penerimaan–tagihan |
+| **Lot, seri & kedaluwarsa** | Pelacakan lot/seri per produk, saldo per lot (FEFO), laporan mendekati kedaluwarsa |
+| **Produksi (BOM)** | Resep bahan per produk jadi + biaya overhead, perintah produksi mengurangi bahan dan menambah stok jadi |
+| **Biaya pendaratan** | Ongkir, bea masuk, dll. dialokasikan ke penerimaan barang (nilai/kuantitas) dan menaikkan HPP |
+| **Profitabilitas & rasio** | Laba per produk & per pelanggan, rasio likuiditas, profitabilitas, aktivitas, solvabilitas |
+| **Kas kecil & kasbon** | Kas kecil sistem imprest (plafon, isi ulang), kasbon karyawan dengan potongan cicilan otomatis dari gaji |
+| **Bank feed** | `POST /api/bank-feed/:akun` untuk agregator mutasi (API key), tanpa duplikat per `externalId` |
+| **Multi-perusahaan** | Perusahaan induk mengundang anak perusahaan; laporan konsolidasi Laba Rugi & Neraca dengan eliminasi akun antar-perusahaan |
+| **Asisten AI** | Tanya-jawab tentang pembukuan dalam bahasa sehari-hari (Claude memakai alat baca-saja: laporan, saldo akun, transaksi, piutang/utang, stok) dan *Isi dari foto struk* yang membaca struk/nota menjadi draf pengeluaran; hormati hak akses pengguna |
+| **WhatsApp** | Kirim faktur, penawaran, kuitansi, dan pengingat piutang lewat WhatsApp Business Cloud API (teks atau template), atau lewat wa.me bila belum diatur |
+| **Offline penuh** | Mode server tetap bisa dibuka tanpa koneksi dari salinan data di perangkat; perubahan masuk antrean dan dikirim otomatis saat tersambung, konflik disimpan untuk ditinjau |
+| **English & dokumen dwibahasa** | Antarmuka bahasa Inggris (tombol ID/EN di sidebar) dan dokumen Indonesia, English, atau dwibahasa (Pengaturan › Tampilan dokumen) |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -102,11 +125,15 @@ server/db.js          skema SQLite (companies, users, sessions, records, audit)
 server/auth.js        hash password, sesi, pembatas login
 server/mail.js        klien SMTP tanpa dependensi (STARTTLS/SSL, AUTH, MIME UTF-8)
 server/render.js      HTML email & halaman faktur publik
-server/reportvm.js    menjalankan mesin laporan klien di server (laporan terjadwal)
+server/reportvm.js    menjalankan mesin laporan klien di server (laporan terjadwal, alat Asisten AI)
+server/ai.js          Asisten AI (Claude API): baca struk ke JSON terstruktur, tanya-jawab dengan alat baca-saja
 test/*.test.js        tes API (node:test), termasuk server SMTP palsu
 index.html            kerangka aplikasi
 css/app.css           gaya
 js/util.js            format uang/tanggal, periode, CSV
+js/i18n.js            kamus English + penerjemah DOM, label dokumen dwibahasa
+js/perms.js           hak akses per modul (dipakai browser & server)
+js/offline.js         salinan data IndexedDB, antrean perubahan offline
 js/store.js           model data, perhitungan dokumen, buku besar (posting double-entry)
 js/biz.js             gaji (BPJS, PPh 21), stok per gudang & paket, registri ekstensi formulir/laporan
 js/seed.js            bagan akun standar & generator data contoh
@@ -118,7 +145,9 @@ js/forms.js           formulir transaksi & master data, cetak dokumen
 js/comms.js           kirim email, tautan pembayaran, pengingat
 js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, laporan, pengaturan,
                       payroll, inventory, orders [SO, surat jalan, POS, statement], tools [Coretax,
-                      fiskal, proyeksi kas, impor, integrasi, 2FA, riwayat])
+                      fiskal, proyeksi kas, impor, integrasi, 2FA, riwayat], access, sales2 [harga, komisi,
+                      DP, portal], inventory2 [GRN, lot, BOM, landed cost], finance2 [rasio, kas kecil,
+                      kasbon, konsolidasi], ai, wa)
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
 ```
@@ -151,6 +180,11 @@ Semua endpoint di bawah `/api`, JSON, memakai cookie sesi.
 | POST | `/integrations/sales` (pesanan marketplace; dapat dengan `Authorization: Bearer bk_…`) | admin, standar, API key |
 | POST | `/p/:token/pay` (buat tagihan Xendit/Midtrans) · `/pay/callback/xendit`, `/pay/callback/midtrans` | publik (diverifikasi) |
 | GET / POST / DELETE | `/reports/schedules` | admin |
+| POST | `/portal` (buat/ganti tautan portal) · GET `/portal/:token`, POST `/portal/:token/estimates/:id/accept` | akses penjualan · publik (token) |
+| POST | `/bank-feed/:akun` `{ transactions: [{ externalId, date, amount, description, reference }] }` | admin, standar, API key |
+| GET · POST · DELETE · GET | `/group` · `/group/invite`, `/group/join` · `/group/members/:id` · `/group/data` | admin (data hanya admin induk) |
+| GET · POST · POST | `/ai/status` · `/ai/receipt` `{ fileId }` · `/ai/ask` `{ question, history }` | semua (sesuai hak akses modul) |
+| GET · GET / PUT · POST | `/wa/status` · `/wa/settings` · `/wa/send` `{ to, text }` | semua · admin · selain hanya-lihat |
 
 Aturan yang ditegakkan server: penggajian & data karyawan hanya admin; persetujuan tagihan dan persetujuan/penolakan klaim hanya admin; klaim harus disetujui sebelum dibayar dan tidak dapat diubah setelah disetujui. API key tidak dapat mengakses pengguna, audit, cadangan, pengaturan perusahaan, atau pengaturan email.
 
@@ -159,3 +193,11 @@ Webhook dikirim sebagai `POST` JSON `{ event: "invoices.create", coll, id, data,
 Perubahan transaksi di periode tertutup mengirim header `X-Close-Override` (password tutup buku, URL-encoded); tanpa itu server menjawab `423`.
 
 Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelanggan, dll. sebagai JSON) dengan nomor revisi per perusahaan. Perhitungan buku besar & laporan tetap dilakukan di browser dari catatan tersebut.
+
+## Catatan fitur lanjutan
+
+- **Asisten AI** memanggil Claude API dari server dengan kunci di `ANTHROPIC_API_KEY`; data perusahaan dikirim ke API hanya sebatas hasil alat yang diminta model (dan gambar struk saat membaca struk). Bila model menolak suatu permintaan, server otomatis mencoba model cadangan. Data gaji disamarkan bagi pengguna tanpa akses gaji, dan transaksi dari modul yang tidak boleh dilihat pengguna disaring dari hasil pencarian. Pengguna tanpa akses Laporan tidak dapat memakai tanya-jawab.
+- **WhatsApp Cloud API**: isi *Phone number ID* dan *access token* permanen dari Meta Business di Pengaturan › Integrasi. Pesan di luar jendela 24 jam memerlukan template yang disetujui Meta; isi nama template dengan satu variabel badan `{{1}}`.
+- **Offline**: salinan data disimpan di IndexedDB perangkat dan dihapus saat keluar. Lampiran, email, AI, dan pengaturan perusahaan memerlukan koneksi.
+- **e-Bupot & 1721-A1**: format XML mengikuti struktur impor e-Bupot; periksa kembali dengan versi aplikasi DJP yang berlaku sebelum diunggah.
+- **Lot/kedaluwarsa** dialokasikan FEFO (stok keluar mengambil lot paling cepat kedaluwarsa); produksi dan biaya pendaratan memperbarui HPP rata-rata produk.
