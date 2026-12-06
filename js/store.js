@@ -46,6 +46,7 @@ const TXN_TYPES = {
   payrun: { label: 'Penggajian', prefix: 'GJ-' },
   expenseClaim: { label: 'Klaim Biaya', prefix: 'KB-' },
   goodsReceipt: { label: 'Penerimaan Barang', prefix: 'PB-' },
+  requisition: { label: 'Permintaan Pembelian', prefix: 'PR-' },
   production: { label: 'Produksi', prefix: 'PRD-' },
   landedCost: { label: 'Biaya Pendaratan', prefix: 'LC-' },
   employeeLoan: { label: 'Kasbon Karyawan', prefix: 'KSB-' },
@@ -55,7 +56,7 @@ const COLLECTION = {
   bill: 'bills', billPayment: 'billPayments', vendorCredit: 'vendorCredits', purchaseOrder: 'purchaseOrders',
   expense: 'expenses', deposit: 'deposits', transfer: 'transfers', journal: 'journals',
   salesOrder: 'salesOrders', delivery: 'deliveries', stockTransfer: 'stockTransfers', stockAdjustment: 'stockAdjustments', payrun: 'payruns', expenseClaim: 'expenseClaims',
-  goodsReceipt: 'goodsReceipts', production: 'productions', landedCost: 'landedCosts', employeeLoan: 'employeeLoans'
+  goodsReceipt: 'goodsReceipts', requisition: 'requisitions', production: 'productions', landedCost: 'landedCosts', employeeLoan: 'employeeLoans'
 };
 /* Titik ekstensi modul tambahan: posting buku besar, mutasi stok, daftar transaksi */
 const LEDGER_EXT = [], STOCK_EXT = [], TXN_EXT = [];
@@ -267,8 +268,9 @@ const defaultWh = () => (DB.warehouses.find(w => w.isDefault) || DB.warehouses[0
 function expandLine(l, depth = 0) {
   const it = getItem(l.itemId);
   if (!it) return [];
-  if (it.type === 'bundle' && depth < 3) return (it.components || []).flatMap(c => expandLine({ itemId: c.itemId, qty: num(c.qty) * num(l.qty ?? 1) }, depth + 1));
-  return [{ itemId: it.id, qty: num(l.qty ?? 1), item: it }];
+  const q = num(l.qty ?? 1) * (num(l.uomF) || 1);
+  if (it.type === 'bundle' && depth < 3) return (it.components || []).flatMap(c => expandLine({ itemId: c.itemId, qty: num(c.qty) * q }, depth + 1));
+  return [{ itemId: it.id, qty: q, item: it }];
 }
 let _stock = null, _stockFor = null;
 /* Peta stok: itemId → { gudang: qty } */

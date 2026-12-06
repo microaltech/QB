@@ -46,7 +46,7 @@ function convertSO(soId) {
     const left = round2(pr.ordered - pr.invoiced);
     if (left <= 0) return;
     const shipped = round2(Math.max(0, Math.min(left, pr.delivered - pr.invoiced)));
-    const base = { itemId: l.itemId, desc: l.desc, rate: l.rate, taxable: l.taxable, soLine: i };
+    const base = { itemId: l.itemId, desc: l.desc, rate: l.rate, taxable: l.taxable, soLine: i, ...(l.uomF ? { uom: l.uom, uomF: l.uomF } : {}) };
     if (shipped > 0) lines.push(Object.assign({}, base, { qty: shipped, noStock: true }));
     if (left - shipped > 0) lines.push(Object.assign({}, base, { qty: round2(left - shipped) }));
   });
@@ -102,7 +102,7 @@ function openDeliveryForm(id, preset = {}) {
   const c0 = getCustomer(so?.customerId || preset.customerId);
   const d = src ? structuredClone(src) : { number: nextNumber('delivery'), date: todayISO(), customerId: so?.customerId || preset.customerId || '', soId: so?.id || '', shipAddr: c0?.shipAddress || c0?.address || '', warehouseId: so?.warehouseId || defaultWh(), courier: '', tracking: '', memo: '', lines: [] };
   const prog = so ? soProgress(so) : null;
-  if (!src && so) d.lines = so.lines.map((l, i) => ({ itemId: l.itemId, desc: l.desc, soLine: i, qty: Math.max(0, round2(prog[i].ordered - prog[i].delivered)) })).filter(l => l.itemId && getItem(l.itemId)?.type !== 'service');
+  if (!src && so) d.lines = so.lines.map((l, i) => ({ itemId: l.itemId, desc: l.desc, soLine: i, ...(l.uomF ? { uom: l.uom, uomF: l.uomF } : {}), qty: Math.max(0, round2(prog[i].ordered - prog[i].delivered)) })).filter(l => l.itemId && getItem(l.itemId)?.type !== 'service');
   if (!d.lines.length) d.lines.push({ itemId: '', desc: '', qty: 1 });
   const ownQty = i => src ? sum(src.lines.filter(l => l.soLine === i), l => num(l.qty)) : 0;
   const row = l => {

@@ -21,8 +21,9 @@ const itemTracking = it => it?.type === 'inventory' ? (it.tracking || 'none') : 
 /* ---------- Penerimaan barang ---------- */
 /* Jumlah diterima per baris PO */
 function poReceived(poId, excludeGrn) {
-  const out = {};
-  for (const g of DB.goodsReceipts) if (g.poId === poId && g.id !== excludeGrn) for (const l of g.lines || []) if (l.poLine != null) out[l.poLine] = (out[l.poLine] || 0) + num(l.qty);
+  const out = {}, po = getTxn('purchaseOrder', poId);
+  /* baris penerimaan dalam satuan dasar; baris PO bisa dalam satuan alternatif (uomF) */
+  for (const g of DB.goodsReceipts) if (g.poId === poId && g.id !== excludeGrn) for (const l of g.lines || []) if (l.poLine != null) out[l.poLine] = round2((out[l.poLine] || 0) + num(l.qty) / (num(po?.lines?.[l.poLine]?.uomF) || 1));
   return out;
 }
 const grnBill = g => g.billId ? getTxn('bill', g.billId) : null;
@@ -66,7 +67,7 @@ function openGRNForm(id, preset = {}) {
     g = { number: nextNumber('goodsReceipt'), date: todayISO(), vendorId: po?.vendorId || preset.vendorId || '', poId: po?.id || '', warehouseId: defaultWh(), memo: '', lines: [] };
     if (po) {
       const rec = poReceived(po.id), r = fx(po);
-      po.lines.forEach((l, i) => { const it = getItem(l.itemId); if (!it || it.type !== 'inventory') return; const left = round2(num(l.qty) - (rec[i] || 0)); if (left > 0) g.lines.push({ itemId: it.id, desc: l.desc || it.name, qty: left, cost: round2(num(l.rate) * r), poLine: i, ordered: num(l.qty) }); });
+      po.lines.forEach((l, i) => { const it = getItem(l.itemId); if (!it || it.type !== 'inventory') return; const uf = num(l.uomF) || 1, left = round2(num(l.qty) - (rec[i] || 0)); if (left > 0) g.lines.push({ itemId: it.id, desc: l.desc || it.name, qty: round2(left * uf), cost: round2(num(l.rate) * r / uf), poLine: i, ordered: round2(num(l.qty) * uf) }); });
       if (!g.lines.length) { toast('Semua barang pada PO ini sudah diterima', 'err'); return; }
     }
   }
@@ -225,7 +226,7 @@ function pageProduction() {
 }
 function openProductionForm(id, preset = {}) {
   const src = id ? byId('productions', id) : null;
-  const p = src ? structuredClone(src) : { number: nextNumber('production'), date: todayISO(), itemId: preset.itemId || '', qty: 1, warehouseId: defaultWh(), memo: '', updateCost: true };
+  const p = src ? structuredClone(src) : { number: nextNumber('production'), date: todayISO(), itemId: preset.itemId || '', qty: preset.qty || 1, warehouseId: defaultWh(), memo: '', updateCost: true };
   const makeable = DB.items.filter(i => i.type === 'inventory' && (i.bom?.length || i.id === p.itemId));
   const m = openModal({ title: src ? 'Produksi ' + esc(src.number || '') : 'Catat produksi', size: 'lg', body: `<form onsubmit="return false"><div class="grid g4">
       ${field('Produk jadi *', `<select class="input" name="itemId">${options(makeable, p.itemId, { blank: 'Pilih produk' })}</select>`)}${field('Jumlah dibuat', `<input class="input num" type="number" step="any" name="qty" value="${p.qty}">`)}

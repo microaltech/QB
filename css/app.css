@@ -614,3 +614,9 @@ html[lang=id] .lang-switch [data-set-lang=id], html[lang=en] .lang-switch [data-
 .close-item.ok b { color: var(--muted); font-weight: 500; }
 .dash-cfg li input.input { min-width: 0; }
 .close-item .grow { flex: 1; min-width: 0; }
+/* Pengadaan & satuan */
+.quote-cmp td.best { background: #e7f6ee; color: #0b6b3a; font-weight: 600; }
+.lines td .uom-sel, .uom-sel { display: block; margin-top: 4px; width: 100%; min-width: 64px; padding: 2px 6px; height: auto; font-size: 12px; }
+.count-scan .cs-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.count-scan .btn.big { padding: 14px 22px; font-size: 16px; }
+@media (max-width: 700px) { .count-scan .cs-actions .btn { flex: 1 1 100%; justify-content: center; } }
