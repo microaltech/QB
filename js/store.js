@@ -61,7 +61,7 @@ const COLLECTION = {
 const LEDGER_EXT = [], STOCK_EXT = [], TXN_EXT = [];
 /* Dokumen yang tidak memengaruhi buku besar */
 const NON_POSTING = new Set(['estimate', 'purchaseOrder', 'salesOrder', 'delivery', 'stockTransfer']);
-const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries', 'priceLists', 'promos', 'contracts', 'subscriptions'];
+const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries', 'priceLists', 'promos', 'contracts', 'subscriptions', 'attendance', 'leaves'];
 const PAY_METHODS = ['Transfer Bank', 'Tunai', 'Kartu Kredit', 'Kartu Debit', 'Cek / Giro', 'QRIS', 'E-Wallet'];
 /* Pajak penghasilan yang dipotong (withholding) */
 const PPH_TYPES = {
@@ -91,7 +91,7 @@ function emptyDB() {
     recurring: [], budgets: [], assets: [], classes: [],
     salesOrders: [], deliveries: [], stockTransfers: [], stockAdjustments: [], payruns: [], expenseClaims: [],
     employees: [], warehouses: [], timeEntries: [],
-    priceLists: [], promos: [], contracts: [], subscriptions: [], goodsReceipts: [], productions: [], landedCosts: [], employeeLoans: [],
+    priceLists: [], promos: [], contracts: [], subscriptions: [], attendance: [], leaves: [], goodsReceipts: [], productions: [], landedCosts: [], employeeLoans: [],
     seq: {},
   };
 }

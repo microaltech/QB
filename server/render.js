@@ -206,6 +206,62 @@ ${payments.length ? `<div class="card"><h2>Pembayaran diterima</h2><table><thead
 <p class="muted" style="text-align:center;font-size:12px">Ada pertanyaan? Hubungi ${esc(co.name)}${co.email ? ' · ' + esc(co.email) : ''}${co.phone ? ' · ' + esc(co.phone) : ''}</p></div></body></html>`;
 }
 
+/* ---------- Portal karyawan ---------- */
+const EP_CSS = `body{margin:0;background:#f4f6f5;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1d2a24}
+.wrap{max-width:860px;margin:0 auto;padding:20px 14px}.card{background:#fff;border:1px solid #e3e8e5;border-radius:12px;padding:18px;margin-bottom:14px}
+.co{font-size:19px;font-weight:700;color:#0e7a4f}.muted{color:#5f6d66;font-size:14px}h2{font-size:16px;margin:0 0 10px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:7px 6px;border-bottom:1px solid #eef1ef;text-align:left}th{font-size:12px;color:#5f6d66;text-transform:uppercase}.r{text-align:right}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}.ok{background:#dff3e8;color:#0e7a4f}.due{background:#fdf1dc;color:#8a5a00}.bad{background:#fde3e1;color:#a12a1f}
+.btn{display:inline-block;padding:9px 14px;border-radius:8px;border:1px solid #0e7a4f;background:#0e7a4f;color:#fff;font-size:14px;cursor:pointer;text-decoration:none}.btn.alt{background:#fff;color:#0e7a4f}
+.msg{background:#dff3e8;color:#0e7a4f;padding:10px 14px;border-radius:8px;margin-bottom:14px}.err{background:#fde3e1;color:#a12a1f;padding:10px 14px;border-radius:8px;margin-bottom:14px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px}label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#5f6d66}
+input,select,textarea{padding:8px;border:1px solid #c9d3ce;border-radius:6px;font-size:14px;font-family:inherit}.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.stat b{display:block;font-size:20px;margin-top:3px}
+.nav{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}.nav a{padding:6px 12px;border-radius:999px;background:#fff;border:1px solid #e3e8e5;color:#1d2a24;text-decoration:none;font-size:14px}.nav a.on{background:#0e7a4f;color:#fff;border-color:#0e7a4f}`;
+const epHead = (co, title) => `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · ${esc(co.name)}</title><style>${EP_CSS}</style></head><body><div class="wrap">`;
+function employeeLoginPage({ co, emp, token, err }) {
+  return epHead(co, 'Portal karyawan') + `<div class="card" style="max-width:380px;margin:40px auto"><div class="co">${esc(co.name)}</div><p class="muted">Portal karyawan untuk <b>${esc(emp.name)}</b>. Masukkan PIN 6 digit dari HR.</p>
+${err ? `<div class="err">${esc(err)}</div>` : ''}<form method="post" action="/eportal/${esc(token)}/login" class="form" style="grid-template-columns:1fr"><label>PIN<input name="pin" type="password" inputmode="numeric" autocomplete="current-password" pattern="\\d{6}" maxlength="6" required autofocus></label><button class="btn" type="submit">Masuk</button></form></div></div></body></html>`;
+}
+const LEAVE_TYPES = { annual: 'Cuti tahunan', sick: 'Sakit', unpaid: 'Cuti tanpa upah', special: 'Cuti khusus (menikah, duka, melahirkan…)', permit: 'Izin' };
+const LV_ST = { pending: '<span class="pill due">Menunggu</span>', approved: '<span class="pill ok">Disetujui</span>', rejected: '<span class="pill bad">Ditolak</span>' };
+const CL_ST = { draft: '<span class="pill due">Draf</span>', submitted: '<span class="pill due">Menunggu</span>', approved: '<span class="pill ok">Disetujui</span>', paid: '<span class="pill ok">Dibayar</span>', rejected: '<span class="pill bad">Ditolak</span>' };
+function employeePortalPage(d) {
+  const { co, emp, token, tab, msg, err } = d, base = `/eportal/${esc(token)}`;
+  const nav = [['home', 'Beranda'], ['slip', 'Slip gaji'], ['leave', 'Cuti'], ['claim', 'Klaim biaya'], ['loan', 'Kasbon']].map(([k, l]) => `<a href="${base}?tab=${k}" class="${tab === k ? 'on' : ''}">${l}</a>`).join('');
+  let body = '';
+  if (tab === 'home') {
+    const a = d.today || {};
+    body = `<div class="card"><h2>Absensi hari ini · ${dateLong(d.date)}</h2><p class="muted">${a.in ? `Masuk <b>${esc(a.in)}</b>` : 'Belum absen masuk'}${a.out ? ` · Pulang <b>${esc(a.out)}</b>` : ''}</p>
+      <form method="post" action="${base}/clock" style="display:flex;gap:8px">${!a.in ? '<button class="btn" name="kind" value="in">Absen masuk</button>' : ''}${a.in && !a.out ? '<button class="btn alt" name="kind" value="out">Absen pulang</button>' : ''}</form></div>
+      <div class="card stats"><div class="stat"><span class="muted">Sisa cuti tahunan ${d.year}</span><b>${d.leaveLeft} hari</b></div><div class="stat"><span class="muted">Hadir bulan ini</span><b>${d.monthPresent} hari</b></div><div class="stat"><span class="muted">Sisa kasbon</span><b>${money(d.loanLeft)}</b></div></div>
+      ${d.recent.length ? `<div class="card"><h2>Absensi terakhir</h2><table><thead><tr><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Status</th></tr></thead><tbody>${d.recent.map(x => `<tr><td>${dateLong(x.date)}</td><td>${esc(x.in || '')}</td><td>${esc(x.out || '')}</td><td>${esc(x.statusLabel)}</td></tr>`).join('')}</tbody></table></div>` : ''}`;
+  } else if (tab === 'slip') {
+    body = `<div class="card"><h2>Slip gaji</h2>${d.slips.length ? `<table><thead><tr><th>Periode</th><th>Tanggal bayar</th><th class="r">Diterima</th><th></th></tr></thead><tbody>${d.slips.map(x => `<tr><td>${esc(x.label)}</td><td>${dateLong(x.date)}</td><td class="r"><b>${money(x.net)}</b></td><td class="r"><a class="btn alt" href="${base}/slip/${esc(x.id)}">Lihat</a></td></tr>`).join('')}</tbody></table>` : '<p class="muted">Belum ada slip gaji.</p>'}</div>`;
+  } else if (tab === 'leave') {
+    body = `<div class="card stats"><div class="stat"><span class="muted">Jatah cuti tahunan ${d.year}</span><b>${d.leaveQuota} hari</b></div><div class="stat"><span class="muted">Terpakai</span><b>${d.leaveUsed} hari</b></div><div class="stat"><span class="muted">Sisa</span><b>${d.leaveLeft} hari</b></div></div>
+      <div class="card"><h2>Ajukan cuti / izin</h2><form method="post" action="${base}/leave" class="form"><label>Jenis<select name="type">${Object.entries(LEAVE_TYPES).map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></label><label>Dari<input type="date" name="from" required></label><label>Sampai<input type="date" name="to" required></label><label style="grid-column:1/-1">Alasan<textarea name="reason" rows="2" maxlength="500" required></textarea></label><div><button class="btn">Ajukan</button></div></form></div>
+      <div class="card"><h2>Riwayat pengajuan</h2>${d.leaves.length ? `<table><thead><tr><th>Jenis</th><th>Tanggal</th><th class="r">Hari kerja</th><th>Status</th></tr></thead><tbody>${d.leaves.map(x => `<tr><td>${esc(LEAVE_TYPES[x.type] || x.type)}</td><td>${dateLong(x.from)}${x.to !== x.from ? ' – ' + dateLong(x.to) : ''}</td><td class="r">${x.days}</td><td>${LV_ST[x.status] || ''}${x.rejectReason ? ` <span class="muted">${esc(x.rejectReason)}</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Belum ada.</p>'}</div>`;
+  } else if (tab === 'claim') {
+    body = `<div class="card"><h2>Ajukan klaim biaya</h2><form method="post" action="${base}/claim" enctype="multipart/form-data" class="form"><label>Tanggal<input type="date" name="date" required></label><label>Kategori<select name="acct">${d.accounts.map(a => `<option value="${esc(a.id)}">${esc(a.name)}</option>`).join('')}</select></label><label>Jumlah (Rp)<input type="number" name="amount" min="1" step="any" required></label><label style="grid-column:1/-1">Keterangan<input name="desc" maxlength="200" required></label><label style="grid-column:1/-1">Foto/PDF bukti (maks. 10 MB)<input type="file" name="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label><div><button class="btn">Ajukan klaim</button></div></form></div>
+      <div class="card"><h2>Klaim saya</h2>${d.claims.length ? `<table><thead><tr><th>No.</th><th>Tanggal</th><th>Keterangan</th><th class="r">Jumlah</th><th>Status</th></tr></thead><tbody>${d.claims.map(c => `<tr><td>${esc(c.number)}</td><td>${dateLong(c.date)}</td><td>${esc(c.desc)}</td><td class="r">${money(c.amount)}</td><td>${CL_ST[c.status] || ''}${c.rejectReason ? ` <span class="muted">${esc(c.rejectReason)}</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Belum ada.</p>'}</div>`;
+  } else if (tab === 'loan') {
+    body = `<div class="card stats"><div class="stat"><span class="muted">Sisa kasbon</span><b>${money(d.loanLeft)}</b></div></div>
+      <div class="card"><h2>Ajukan kasbon</h2><form method="post" action="${base}/loan" class="form"><label>Jumlah (Rp)<input type="number" name="amount" min="1" step="any" required></label><label>Cicilan per bulan (potong gaji)<input type="number" name="installment" min="0" step="any"></label><label style="grid-column:1/-1">Keperluan<input name="memo" maxlength="200" required></label><div><button class="btn">Ajukan</button></div></form></div>
+      <div class="card"><h2>Riwayat</h2>${d.loans.length ? `<table><thead><tr><th>Tanggal</th><th>Keperluan</th><th class="r">Jumlah</th><th>Status</th></tr></thead><tbody>${d.loans.map(x => `<tr><td>${dateLong(x.date)}</td><td>${esc(x.memo || '')}</td><td class="r">${money(x.amount)}</td><td>${x.status === 'new' ? LV_ST.pending : x.status === 'rejected' ? LV_ST.rejected + ` <span class="muted">${esc(x.reason || '')}</span>` : '<span class="pill ok">Dicairkan</span>'}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Belum ada.</p>'}</div>`;
+  }
+  return epHead(co, 'Portal karyawan') + `<div class="card" style="display:flex;justify-content:space-between;align-items:center"><div><div class="co">${esc(co.name)}</div><div class="muted">${esc(emp.name)}${emp.position ? ' · ' + esc(emp.position) : ''}</div></div><form method="post" action="${base}/logout"><button class="btn alt">Keluar</button></form></div>
+<div class="nav">${nav}</div>${msg ? `<div class="msg">${esc(msg)}</div>` : ''}${err ? `<div class="err">${esc(err)}</div>` : ''}${body}</div></body></html>`;
+}
+function payslipPage({ co, emp, run, L, token, periodLabel }) {
+  const row = (k, v, neg) => v ? `<tr><td>${esc(k)}</td><td class="r">${neg ? '-' : ''}${money(v)}</td></tr>` : '';
+  return epHead(co, 'Slip gaji') + `<div class="card"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap"><div><div class="co">${esc(co.legalName || co.name)}</div><div class="muted">${nl2br(co.address || '')}</div></div><div style="text-align:right"><b style="font-size:20px">SLIP GAJI</b><div class="muted">Periode ${esc(periodLabel)} · dibayar ${dateLong(run.date)}</div></div></div>
+<p><b>${esc(emp.name)}</b> <span class="muted">${esc([emp.employeeNo, emp.position, emp.dept].filter(Boolean).join(' · '))} · PTKP ${esc(emp.ptkp || 'TK/0')}</span></p>
+<table><thead><tr><th>Penghasilan</th><th class="r">Jumlah</th></tr></thead><tbody>${row('Gaji pokok', L.base)}${row('Tunjangan tetap', L.allowance)}${row('Tunjangan tidak tetap', L.allowanceVar)}${row('Lembur', L.overtime)}${row('Bonus / THR', L.bonus)}${row('Potongan absen', L.deduct, true)}<tr><td><b>Total penghasilan</b></td><td class="r"><b>${money(L.gross)}</b></td></tr></tbody></table>
+<table style="margin-top:12px"><thead><tr><th>Potongan</th><th class="r">Jumlah</th></tr></thead><tbody>${row('BPJS Kesehatan', L.kesE)}${row('BPJS JHT', L.jhtE)}${row('BPJS Jaminan Pensiun', L.jpE)}${row('PPh 21', L.pph21)}${row('Potongan lain / kasbon', L.other)}<tr><td><b>Total potongan</b></td><td class="r"><b>${money((+L.employee || 0) + (+L.pph21 || 0) + (+L.other || 0))}</b></td></tr></tbody></table>
+<div style="display:flex;justify-content:space-between;padding:12px;background:#eef5f1;margin-top:14px;border-radius:8px;font-size:16px"><span>GAJI BERSIH DITERIMA</span><b>${money(L.net)}</b></div>
+<p style="margin-top:16px"><a class="btn alt" href="/eportal/${esc(token)}?tab=slip">Kembali</a></p></div></div></body></html>`;
+}
+
 function simplePage(title, msg) {
   return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title></head>
 <body style="font-family:system-ui,Arial,sans-serif;background:#f4f6f5;color:#1d2a24;display:grid;place-items:center;min-height:100vh;margin:0"><div style="background:#fff;padding:32px;border-radius:12px;border:1px solid #e3e8e5;max-width:420px;text-align:center"><h2 style="margin-top:0">${esc(title)}</h2><p>${esc(msg)}</p></div></body></html>`;
@@ -233,4 +289,4 @@ const sanitizeDoc = h => String(h || '').slice(0, 2000000)
   .replace(/(href|src)\s*=\s*("|')\s*(javascript|vbscript):[^"']*\2/gi, '$1="#"')
   .replace(/src\s*=\s*("|')(?!data:image\/(png|jpe?g|gif|webp);base64,)[^"']*\1/gi, 'src=""');
 
-module.exports = { vendorPortalPage, purchaseTotals, portalPage, emailDocHTML, sanitizeDoc, salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };
+module.exports = { employeeLoginPage, employeePortalPage, payslipPage, LEAVE_TYPES, vendorPortalPage, purchaseTotals, portalPage, emailDocHTML, sanitizeDoc, salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };

@@ -3,7 +3,7 @@
    Karyawan & Gaji: penggajian (BPJS, PPh 21 TER), slip gaji,
    klaim biaya karyawan, waktu kerja (timesheet)
    ========================================================= */
-const PAY_TABS = [['#/payroll', 'Penggajian'], ['#/employees', 'Karyawan'], ['#/loans', 'Kasbon'], ['#/claims', 'Klaim Biaya'], ['#/time', 'Waktu Kerja']];
+const PAY_TABS = [['#/payroll', 'Penggajian'], ['#/employees', 'Karyawan'], ['#/attendance', 'Absensi'], ['#/leaves', 'Cuti'], ['#/loans', 'Kasbon'], ['#/claims', 'Klaim Biaya'], ['#/time', 'Waktu Kerja']];
 const periodLabel = p => p ? `${MONTHS_LONG[+p.slice(5, 7) - 1]} ${p.slice(0, 4)}` : '';
 
 /* ---------- Karyawan ---------- */
@@ -22,7 +22,7 @@ function pageEmployees(params) {
       { h: 'BPJS', f: e => [e.bpjsKes !== false && 'Kesehatan', e.bpjsTk !== false && 'Ketenagakerjaan'].filter(Boolean).join(', ') || '—' },
       { h: 'Gaji pokok', cls: 'num', f: e => money(e.base) },
       { h: 'Tunjangan tetap', cls: 'num', f: e => money(e.allowance) },
-      { h: '', cls: 'right', f: e => `<button class="btn sm link" data-emp-edit="${e.id}">Ubah</button>` },
+      { h: '', cls: 'right', f: e => `${isRemote() && can('admin') ? `<button class="btn sm link" data-eportal="${e.id}">Portal</button>` : ''}<button class="btn sm link" data-emp-edit="${e.id}">Ubah</button>` },
     ], list, { empty: 'Belum ada karyawan. Tambahkan karyawan untuk memproses gaji.' });
 }
 function openEmployeeForm(id) {
