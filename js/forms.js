@@ -903,6 +903,7 @@ function openContactForm(kind, id, onSaved) {
     ${companyCurrencies().length > 1 || (c.currency && c.currency !== HOME_CUR) ? field('Mata uang', `<select class="input" name="currency">${[...new Set([...companyCurrencies(), c.currency || HOME_CUR])].map(x => `<option ${x === (c.currency || HOME_CUR) ? 'selected' : ''}>${x}</option>`).join('')}</select>`) : ''}
     ${kind === 'customer' && DB.priceLists.length ? field('Daftar harga', `<select class="input" name="priceListId">${options(DB.priceLists, c.priceListId || '', { blank: 'Harga jual standar' })}</select>`) : ''}
     ${kind === 'customer' && DB.employees.some(e => e.commissionPct != null && e.commissionPct !== '') ? field('Sales penanggung jawab', `<select class="input" name="repId">${options(salesReps(c.repId), c.repId || '', { blank: '— Tidak ada —' })}</select>`) : ''}
+    ${kind === 'customer' ? field('Batas kredit (Rp, kosong = tanpa batas)', `<input class="input num" type="number" min="0" step="any" name="creditLimit" value="${esc(c.creditLimit ?? '')}">`) + `<label class="check"><input type="checkbox" name="dunningOff" ${c.dunningOff ? 'checked' : ''}> Jangan kirim penagihan otomatis</label>` : ''}
     ${field('Catatan', `<textarea class="input" name="notes" rows="2">${esc(c.notes)}</textarea>`, 'span2')}
     ${src ? `<label class="check span2"><input type="checkbox" name="active" ${c.active !== false ? 'checked' : ''}> Aktif</label>` : ''}
   </form>`;
@@ -916,6 +917,7 @@ function openContactForm(kind, id, onSaved) {
     if (kind === 'customer') Object.assign(out, { nik: (d.nik || '').trim(), nitku: (d.nitku || '').trim() });
     if (kind === 'customer' && 'priceListId' in d) out.priceListId = d.priceListId;
     if (kind === 'customer' && 'repId' in d) out.repId = d.repId;
+    if (kind === 'customer') { out.creditLimit = d.creditLimit === '' || d.creditLimit == null ? null : Math.max(0, num(d.creditLimit)); out.dunningOff = !!d.dunningOff; }
     if (d.currency) out.currency = d.currency;
     try { out = await putRecord(coll, out); } catch (e) { toast(errMsg(e), 'err'); return; }
     toast(label + ' tersimpan'); m.close();

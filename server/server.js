@@ -41,7 +41,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   const purgeTimer = setInterval(() => A.purgeExpired(db), 3600000);
   purgeTimer.unref();
   /* Tugas latar per jam: cadangan otomatis harian + pengingat faktur otomatis */
-  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); }, 3600000) : null;
+  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runDunning().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); }, 3600000) : null;
   if (hourly) hourly.unref();
   const bootTimer = timers ? setTimeout(() => { try { autoSnapshots(); } catch (e) { console.error(e); } }, 5000) : null;
   if (bootTimer) bootTimer.unref();
@@ -1134,6 +1134,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const text = String(body.text || '').trim().slice(0, 4000);
     if (!text) throw bad('Pesan kosong');
     const coll = /^\w{1,40}$/.test(body.coll || '') ? body.coll : null, docId = body.docId ? String(body.docId).slice(0, 64) : null;
+    try { return { ok: true, id: await waSendRaw(user.company_id, user.name, to, text, coll, docId) }; }
+    catch (e) { throw new HttpError(502, 'Gagal mengirim WhatsApp: ' + e.message); }
+  });
+  /* Kirim satu pesan WhatsApp lewat Cloud API; dicatat di log pesan */
+  async function waSendRaw(cid, userName, to, text, coll, docId, tag = null) {
+    const c = waCfg(cid);
+    if (!c || !c.phoneNumberId || !c.token) throw new Error('WhatsApp Business belum diatur');
+    to = waTo(to); if (!/^\d{8,15}$/.test(to)) throw new Error('Nomor WhatsApp tidak valid');
     const msg = c.template
       ? { messaging_product: 'whatsapp', to, type: 'template', template: { name: c.template, language: { code: c.lang || 'id' }, components: [{ type: 'body', parameters: [{ type: 'text', text: text.replace(/\s*\n\s*/g, ' ').slice(0, 1000) }] }] } }
       : { messaging_product: 'whatsapp', to, type: 'text', text: { body: text, preview_url: true } };
@@ -1143,9 +1151,76 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
       const j = await r.json().catch(() => ({}));
       if (!r.ok) err = new Error(j?.error?.message || 'WhatsApp API ' + r.status); else id = j?.messages?.[0]?.id || null;
     } catch (e) { err = new Error('Tidak dapat menghubungi WhatsApp API'); }
-    logMail(user.company_id, user.name, 'whatsapp', coll, docId, null, '+' + to, text.slice(0, 120), err);
-    if (err) throw new HttpError(502, 'Gagal mengirim WhatsApp: ' + err.message);
-    return { ok: true, id };
+    logMail(cid, userName, 'whatsapp', coll, docId, tag, '+' + to, text.slice(0, 120), err);
+    if (err) throw err;
+    return id;
+  }
+
+  /* ---------- Penagihan bertahap otomatis (dunning) ----------
+     kv 'dunning' = { enabled, steps: [{ days, email, wa, text }] } — days negatif = sebelum jatuh tempo */
+  const DUN_DEFAULT = { enabled: false, steps: [
+    { days: -3, email: true, wa: false, text: 'Yth. {pelanggan}, faktur {nomor} sebesar {jumlah} akan jatuh tempo pada {jatuh_tempo}. Lihat & bayar: {tautan}\n\nTerima kasih,\n{perusahaan}' },
+    { days: 0, email: true, wa: true, text: 'Yth. {pelanggan}, faktur {nomor} sebesar {jumlah} jatuh tempo hari ini ({jatuh_tempo}). Lihat & bayar: {tautan}\n\n{perusahaan}' },
+    { days: 7, email: true, wa: true, text: 'Yth. {pelanggan}, faktur {nomor} sebesar {jumlah} telah lewat jatuh tempo {hari} hari. Mohon segera melakukan pembayaran: {tautan}\n\nAbaikan bila sudah dibayar.\n{perusahaan}' },
+    { days: 30, email: true, wa: true, text: 'Yth. {pelanggan}, faktur {nomor} sebesar {jumlah} telah lewat jatuh tempo {hari} hari. Mohon hubungi kami untuk penyelesaian: {tautan}\n\n{perusahaan}' },
+  ] };
+  const dunCfg = cid => kvGet(cid, 'dunning') || DUN_DEFAULT;
+  on('GET', '/api/dunning', true, ({ user }) => { needRole(user, 'admin'); return { config: dunCfg(user.company_id) }; });
+  on('PUT', '/api/dunning', true, ({ user, body }) => {
+    needRole(user, 'admin'); notApi(user);
+    const steps = (Array.isArray(body.steps) ? body.steps : []).slice(0, 8).map(s => ({ days: Math.max(-60, Math.min(365, Math.round(+s.days || 0))), email: !!s.email, wa: !!s.wa, text: String(s.text || '').slice(0, 2000) })).filter(s => s.text.trim() && (s.email || s.wa));
+    const uniq = new Set(steps.map(s => s.days)); if (uniq.size !== steps.length) throw bad('Setiap tahap harus memiliki hari yang berbeda');
+    const cfg = { enabled: !!body.enabled, steps: steps.sort((a, b) => a.days - b.days) };
+    kvSet(user.company_id, 'dunning', cfg); audit(user, 'settings', null, null, 'Mengubah pengaturan penagihan otomatis');
+    return { config: cfg };
+  });
+  const fillTpl = (t, v) => String(t).replace(/\{(\w+)\}/g, (m, k) => v[k] != null ? String(v[k]) : m);
+  /* Satu putaran: untuk tiap faktur terbuka, kirim tahap yang hari ini jatuh (sekali per tahap per saluran) */
+  async function runDunning(onlyCid = null, today = new Date().toISOString().slice(0, 10), userName = 'Otomatis') {
+    const out = { sent: 0, failed: 0, skipped: 0 };
+    const rows = onlyCid ? [{ company_id: onlyCid, v: JSON.stringify(dunCfg(onlyCid)) }] : db.prepare("SELECT company_id, v FROM company_kv WHERE k = 'dunning'").all();
+    for (const row of rows) {
+      const cfg = JSON.parse(row.v), cid = row.company_id;
+      if (!cfg.enabled && !onlyCid) continue;
+      if (!cfg.steps?.length) continue;
+      const co = { ...settingsOf(cid), name: getCompany(cid).name };
+      const base = kvGet(cid, 'base_url') || publicUrl || '';
+      let smtpOk = true; try { smtpCfg(cid); } catch (_) { smtpOk = false; }
+      const wa = waPublic(waCfg(cid)).configured;
+      for (const d of listRecs(cid, 'invoices')) {
+        if (!d.dueDate || d.dunningOff) continue;
+        const diff = Math.round((Date.parse(today) - Date.parse(d.dueDate)) / 86400000);
+        const step = cfg.steps.filter(s => s.days <= diff).pop();
+        if (!step || diff - step.days > 14) continue; // jangan kirim tahap yang sudah lama terlewat
+        const view = docViewFor(cid, 'invoices', d);
+        if (!(view.balance > 0.004)) continue;
+        const cust = getRec(cid, 'customers', d.customerId);
+        if (cust?.dunningOff) continue;
+        const tag = 'dun:' + step.days;
+        const done = ch => db.prepare("SELECT COUNT(*) AS n FROM email_log WHERE company_id = ? AND doc_id = ? AND tag = ? AND kind = ? AND status = 'sent'").get(cid, d.id, tag, ch).n > 0;
+        const link = base ? `${base}/p/${shareToken({ company_id: cid, id: null }, 'invoices', d.id)}` : '';
+        const text = fillTpl(step.text, { pelanggan: cust?.name || 'Bapak/Ibu', nomor: d.number, jumlah: R.money(view.balance, view.cur), jatuh_tempo: R.dateLong(d.dueDate), hari: Math.abs(diff), tautan: link, perusahaan: co.name });
+        if (step.email && smtpOk && (d.email || cust?.email) && !done('dunning')) {
+          const to = d.email || cust.email, subject = diff < 0 ? `Faktur ${d.number} akan jatuh tempo` : diff === 0 ? `Faktur ${d.number} jatuh tempo hari ini` : `Pengingat: faktur ${d.number} lewat jatuh tempo ${diff} hari`;
+          try { await mail.sendMail(smtpCfg(cid), { to, subject: `${subject} · ${co.name}`, text, html: R.emailDocHTML({ co, intro: text, html: '' }) }); logMail(cid, userName, 'dunning', 'invoices', d.id, tag, to, subject); out.sent++; }
+          catch (e) { logMail(cid, userName, 'dunning', 'invoices', d.id, tag, to, subject, e); out.failed++; }
+        } else if (step.email) out.skipped++;
+        if (step.wa && wa && cust?.phone && !db.prepare("SELECT COUNT(*) AS n FROM email_log WHERE company_id = ? AND doc_id = ? AND tag = ? AND kind = 'whatsapp' AND status = 'sent'").get(cid, d.id, tag).n) {
+          try { await waSendRaw(cid, userName, cust.phone, text, 'invoices', d.id, tag); out.sent++; } catch (_) { out.failed++; }
+        } else if (step.wa) out.skipped++;
+      }
+    }
+    return out;
+  }
+  on('GET', '/api/dunning/log', true, ({ user }) => {
+    if (P.effective(user).sales === 'none') throw new HttpError(403, 'Tidak ada akses penjualan');
+    return { log: db.prepare("SELECT at, kind, doc_id, tag, to_addr, status, error FROM email_log WHERE company_id = ? AND tag LIKE 'dun:%' ORDER BY id DESC LIMIT 300").all(user.company_id) };
+  });
+  on('POST', '/api/dunning/run', true, async ({ user }) => {
+    needRole(user, 'admin'); notApi(user);
+    const r = await runDunning(user.company_id, new Date().toISOString().slice(0, 10), user.name);
+    audit(user, 'email', 'invoices', null, `Menjalankan penagihan otomatis: ${r.sent} terkirim`);
+    return r;
   });
 
   /* ---------- Laporan terjadwal via email ---------- */
@@ -1343,7 +1418,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
 
   const server = http.createServer((req, res) => { handle(req, res); });
   server.on('close', () => { clearInterval(purgeTimer); if (hourly) clearInterval(hourly); if (bootTimer) clearTimeout(bootTimer); try { db.close(); } catch (_) { /* abaikan */ } });
-  return { server, db, runAutoReminders, autoSnapshots, runScheduledReports };
+  return { server, db, runAutoReminders, runDunning, autoSnapshots, runScheduledReports };
 }
 
 if (require.main === module) {

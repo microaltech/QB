@@ -39,6 +39,7 @@ function pageSettings() {
         ${field('Awal tahun buku', `<select class="input" name="fiscalStartMonth">${MONTHS_LONG.map((m, i) => `<option value="${i + 1}" ${+c.fiscalStartMonth === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select>`)}
         ${field('Masa berlaku penawaran (hari)', `<input class="input num" type="number" min="1" name="estimateDays" value="${num(c.estimateDays) || 14}">`)}
         ${field('Tagihan perlu persetujuan admin mulai (Rp, 0 = nonaktif)', `<input class="input num" type="number" min="0" step="any" name="billApprovalLimit" value="${num(c.billApprovalLimit) || ''}">`)}
+        ${field('Pelanggan melewati batas kredit', `<select class="input" name="creditMode">${[['warn', 'Peringatkan saja'], ['block', 'Blokir faktur/pesanan baru'], ['off', 'Abaikan batas kredit']].map(([v, l]) => `<option value="${v}" ${(c.creditMode || 'warn') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
         ${field('Pesan default pada faktur', `<textarea class="input" name="invoiceNote" rows="2">${esc(c.invoiceNote)}</textarea>`, 'span2')}
         ${field('Cara pembayaran (dicetak di faktur & halaman bayar online)', `<textarea class="input" name="payInstructions" rows="3" placeholder="Transfer ke BCA 123-456-7890 a.n. ...&#10;QRIS tersedia">${esc(c.payInstructions || '')}</textarea>`, 'span2')}
       </div>

@@ -230,6 +230,7 @@ body.modal-open { overflow: hidden; }
 .toast { background: #1f2a36; color: #fff; padding: 11px 18px; border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.25); opacity: 0; transform: translateY(10px); transition: .25s; font-weight: 500; }
 .toast.show { opacity: 1; transform: none; }
 .toast.err { background: #b42318; }
+.toast.warn { background: #8a5a00; }
 #tip { position: fixed; z-index: 300; pointer-events: none; background: #1f2a36; color: #fff; padding: 6px 10px; border-radius: 6px; font-size: 12px; opacity: 0; transition: opacity .1s; max-width: 340px; }
 #tip.show { opacity: 1; }
 
