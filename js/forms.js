@@ -446,6 +446,7 @@ function convertEstimate(estId) {
 /* Pesanan pembelian → tagihan */
 function convertPO(poId) {
   const po = getTxn('purchaseOrder', poId);
+  if (typeof apState === 'function' && apState('purchaseOrder', po).status === 'pending') { toast('PO ini belum disetujui penuh', 'err'); return; }
   const t = templateFrom('purchaseOrder', po);
   delete t.status; delete t.billId; delete t.shipTo;
   const v = getVendor(po.vendorId);
@@ -467,7 +468,7 @@ function openPurchaseForm(type, id, preset = {}) {
     payAcct: preset.payAcct || firstBank(), depositAcct: preset.depositAcct || firstBank(), method: 'Transfer Bank', memo: '', terms: DB.company.defaultTerms, lines: [],
     taxRate: 0, pphType: '', pphRate: 0, currency: HOME_CUR, fxRate: 1, status: 'open'
   };
-  const doc = src ? structuredClone(src) : Object.assign(defaults, preset._doc ? structuredClone(preset._doc) : {}, { number: defaults.number, date: defaults.date });
+  const doc = src ? structuredClone(src) : Object.assign(defaults, preset._doc ? structuredClone(preset._doc) : {}, preset.keepNumDate ? {} : { number: defaults.number, date: defaults.date });
   if (isNew && preset.poId) doc.poId = preset.poId;
   if (isNew && doc.vendorId && !preset._doc) { const v = getVendor(doc.vendorId); if (v) { doc.terms = v.terms ?? doc.terms; doc.currency = v.currency || HOME_CUR; if (doc.currency !== HOME_CUR) doc.fxRate = curRate(doc.currency); } }
   if ((isBill || isPO) && !doc.dueDate) doc.dueDate = addDays(doc.date, isPO ? 7 : num(doc.terms));
@@ -903,6 +904,7 @@ function openContactForm(kind, id, onSaved) {
     ${companyCurrencies().length > 1 || (c.currency && c.currency !== HOME_CUR) ? field('Mata uang', `<select class="input" name="currency">${[...new Set([...companyCurrencies(), c.currency || HOME_CUR])].map(x => `<option ${x === (c.currency || HOME_CUR) ? 'selected' : ''}>${x}</option>`).join('')}</select>`) : ''}
     ${kind === 'customer' && DB.priceLists.length ? field('Daftar harga', `<select class="input" name="priceListId">${options(DB.priceLists, c.priceListId || '', { blank: 'Harga jual standar' })}</select>`) : ''}
     ${kind === 'customer' && DB.employees.some(e => e.commissionPct != null && e.commissionPct !== '') ? field('Sales penanggung jawab', `<select class="input" name="repId">${options(salesReps(c.repId), c.repId || '', { blank: '— Tidak ada —' })}</select>`) : ''}
+    ${kind === 'vendor' ? field('Bank', `<input class="input" name="bankName" value="${esc(c.bankName || '')}" placeholder="BCA / Mandiri / BNI …">`) + field('No. rekening', `<input class="input" name="bankAcct" value="${esc(c.bankAcct || '')}" inputmode="numeric">`) + field('Atas nama rekening', `<input class="input" name="bankHolder" value="${esc(c.bankHolder || '')}">`) + field('Kode bank (untuk transfer antarbank)', `<input class="input" name="bankCode" value="${esc(c.bankCode || '')}" placeholder="mis. 014 BCA, 008 Mandiri">`) : ''}
     ${kind === 'customer' ? field('Batas kredit (Rp, kosong = tanpa batas)', `<input class="input num" type="number" min="0" step="any" name="creditLimit" value="${esc(c.creditLimit ?? '')}">`) + `<label class="check"><input type="checkbox" name="dunningOff" ${c.dunningOff ? 'checked' : ''}> Jangan kirim penagihan otomatis</label>` : ''}
     ${field('Catatan', `<textarea class="input" name="notes" rows="2">${esc(c.notes)}</textarea>`, 'span2')}
     ${src ? `<label class="check span2"><input type="checkbox" name="active" ${c.active !== false ? 'checked' : ''}> Aktif</label>` : ''}
@@ -917,6 +919,7 @@ function openContactForm(kind, id, onSaved) {
     if (kind === 'customer') Object.assign(out, { nik: (d.nik || '').trim(), nitku: (d.nitku || '').trim() });
     if (kind === 'customer' && 'priceListId' in d) out.priceListId = d.priceListId;
     if (kind === 'customer' && 'repId' in d) out.repId = d.repId;
+    if (kind === 'vendor') Object.assign(out, { bankName: (d.bankName || '').trim(), bankAcct: (d.bankAcct || '').replace(/[^\d]/g, ''), bankHolder: (d.bankHolder || '').trim(), bankCode: (d.bankCode || '').trim() });
     if (kind === 'customer') { out.creditLimit = d.creditLimit === '' || d.creditLimit == null ? null : Math.max(0, num(d.creditLimit)); out.dunningOff = !!d.dunningOff; }
     if (d.currency) out.currency = d.currency;
     try { out = await putRecord(coll, out); } catch (e) { toast(errMsg(e), 'err'); return; }

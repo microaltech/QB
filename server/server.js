@@ -309,10 +309,25 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     db.prepare('INSERT INTO record_history (company_id, coll, rec_id, rev, action, data, at, user_id, user_name) VALUES (?,?,?,?,?,?,?,?,?)').run(user.company_id, coll, id, rev, action, JSON.stringify(data), now(), user.id || null, user.name || null);
   }
   /* Persetujuan tagihan & klaim hanya oleh admin; gaji & data karyawan hanya admin */
+  const AP_COLLS = new Set(['bills', 'purchaseOrders', 'expenses']);
   function checkApprovals(user, coll, data, old) {
-    if (user.role === 'admin') return;
     const deny = msg => { throw new HttpError(403, msg); };
-    if (coll === 'bills' && data.approval?.status === 'approved' && JSON.stringify(data.approval) !== JSON.stringify(old?.approval || null)) deny('Hanya admin yang dapat menyetujui tagihan');
+    /* Persetujuan bertingkat: setiap entri baru harus atas nama pengguna ini dan ia berwenang di tingkat itu */
+    let added = [];
+    if (AP_COLLS.has(coll)) {
+      const levels = settingsOf(user.company_id).approvalLevels || [];
+      const key = a => `${a.level}|${a.byId}|${a.at}`;
+      const had = new Set((old?.approvals || []).map(key));
+      added = (Array.isArray(data.approvals) ? data.approvals : []).filter(a => !had.has(key(a)));
+      for (const a of added) {
+        if (a.byId !== user.id) deny('Persetujuan harus atas nama pengguna yang menyetujui');
+        const lv = levels[a.level];
+        const ok = user.role === 'admin' || (lv && Array.isArray(lv.approvers) && lv.approvers.includes(user.id));
+        if (!ok) deny(`Anda tidak berwenang menyetujui tingkat "${lv?.name || a.level}"`);
+      }
+    }
+    if (user.role === 'admin') return;
+    if (coll === 'bills' && data.approval?.status === 'approved' && JSON.stringify(data.approval) !== JSON.stringify(old?.approval || null) && !added.length) deny('Hanya admin yang dapat menyetujui tagihan');
     if (coll === 'expenseClaims') {
       const st = data.status || 'draft', was = old?.status || 'draft';
       if (['approved', 'rejected'].includes(st) && st !== was) deny('Hanya admin yang dapat menyetujui atau menolak klaim');
@@ -685,6 +700,96 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     setImmediate(() => fireHooks(p.cid, ctx.changes));
     back();
   }
+
+  /* ---------- Portal pemasok (tanpa login): status tagihan & pembayaran, unggah faktur ---------- */
+  const purchAccess = user => { if (P.effective(user).purchases === 'none') throw new HttpError(403, 'Anda tidak memiliki akses ke modul pembelian'); };
+  on('POST', '/api/vportal', true, ({ user, body }) => {
+    notApi(user); purchAccess(user);
+    const cid = user.company_id, vid = String(body.vendorId || '');
+    if (!getRec(cid, 'vendors', vid)) throw new HttpError(404, 'Pemasok tidak ditemukan');
+    if (body.rotate) { db.prepare("DELETE FROM share_links WHERE company_id = ? AND coll = 'vportal' AND rec_id = ?").run(cid, vid); audit(user, 'portal', 'vendors', vid, 'Membuat ulang tautan portal pemasok'); }
+    const token = shareToken(user, 'vportal', vid);
+    const row = db.prepare('SELECT views, last_view FROM share_links WHERE token = ?').get(token);
+    return { url: '/vportal/' + token, views: row.views || 0, lastView: row.last_view || null };
+  });
+  function vportalLink(token) {
+    const link = /^[\w-]{10,64}$/.test(token) ? db.prepare("SELECT * FROM share_links WHERE token = ? AND coll = 'vportal'").get(token) : null;
+    const vendor = link && getRec(link.company_id, 'vendors', link.rec_id);
+    return vendor ? { cid: link.company_id, vendor } : null;
+  }
+  const inboxOf = cid => kvGet(cid, 'vendor_inbox') || [];
+  function vportalView(req, res, token, extra = {}) {
+    const p = vportalLink(token);
+    if (!p) return htmlOut(res, 404, R.simplePage('Portal tidak ditemukan', 'Tautan ini tidak berlaku lagi. Hubungi pembeli untuk tautan baru.'));
+    const { cid, vendor } = p;
+    if (!extra.noCount) db.prepare('UPDATE share_links SET views = views + 1, last_view = ? WHERE token = ?').run(now(), token);
+    const co = settingsOf(cid), today = now().slice(0, 10);
+    const mine = coll => listRecs(cid, coll).filter(d => d.vendorId === vendor.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const pays = mine('billPayments'), credits = mine('vendorCredits');
+    const billsAll = mine('bills');
+    const paidOn = id => pays.reduce((a, p) => a + (p.applied || []).filter(x => x.docId === id).reduce((s, x) => s + (+x.amount || 0) + (+x.pph || 0), 0), 0) + credits.reduce((a, c) => a + (c.applied || []).filter(x => x.docId === id).reduce((s, x) => s + (+x.amount || 0), 0), 0);
+    const bills = billsAll.slice(0, 100).map(b => { const t = R.purchaseTotals(b); return { number: b.number, date: b.date, dueDate: b.dueDate, total: t.payable, balance: Math.round((t.payable - paidOn(b.id)) * 100) / 100, cur: b.currency || 'IDR', pending: b.approval?.status === 'pending' }; })
+      .sort((a, b) => (b.balance > 0.004) - (a.balance > 0.004) || String(b.date).localeCompare(String(a.date)));
+    const num_ = id => billsAll.find(b => b.id === id)?.number || '';
+    const payments = pays.slice(0, 30).map(p => ({ date: p.date, number: p.number || '', amount: +p.amount || (p.applied || []).reduce((a, x) => a + (+x.amount || 0), 0), cur: p.currency || 'IDR', refs: (p.applied || []).map(x => num_(x.docId)).filter(Boolean).join(', ') }));
+    const pos = mine('purchaseOrders').filter(p => !p.status || p.status === 'open').slice(0, 30).map(p => ({ number: p.number, date: p.date, total: R.purchaseTotals(p).total, cur: p.currency || 'IDR' }));
+    const inbox = inboxOf(cid).filter(x => x.vendorId === vendor.id).slice(-30).reverse();
+    const msg = { sent: 'Terima kasih, faktur Anda telah diterima dan sedang diperiksa.' }[new URL(req.url, 'http://x').searchParams.get('ok')] || '';
+    htmlOut(res, extra.status || 200, R.vendorPortalPage({ co: { ...co, name: getCompany(cid).name }, vendor, bills, payments, pos, inbox, token, today, since: new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10), msg, err: extra.err || '' }));
+  }
+  /* multipart/form-data sederhana (satu file + beberapa kolom) */
+  function parseMultipart(buf, ctype) {
+    const m = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(ctype || ''); if (!m) return null;
+    const bnd = Buffer.from('--' + (m[1] || m[2]).trim()), out = { fields: {}, file: null };
+    let pos = buf.indexOf(bnd); if (pos < 0) return null;
+    for (;;) {
+      pos += bnd.length;
+      if (buf.slice(pos, pos + 2).toString() === '--') break;
+      pos += 2;
+      const he = buf.indexOf('\r\n\r\n', pos); if (he < 0) break;
+      const head = buf.slice(pos, he).toString('utf8');
+      const next = buf.indexOf(bnd, he + 4); if (next < 0) break;
+      const body = buf.slice(he + 4, next - 2);
+      const name = /name="([^"]*)"/i.exec(head)?.[1], fn = /filename="([^"]*)"/i.exec(head)?.[1];
+      if (fn != null) { if (fn && body.length) out.file = { name: fn, mime: (/content-type:\s*([^\r\n]+)/i.exec(head)?.[1] || 'application/octet-stream').trim(), data: body }; }
+      else if (name) out.fields[name] = body.toString('utf8');
+      pos = next;
+    }
+    return out;
+  }
+  const VP_MIME = /^(application\/pdf|image\/(png|jpe?g|webp))$/;
+  async function vportalUpload(req, res, token) {
+    const p = vportalLink(token);
+    if (!p) { req.resume(); return htmlOut(res, 404, R.simplePage('Portal tidak ditemukan', 'Tautan ini tidak berlaku lagi.')); }
+    const chunks = []; let size = 0, tooBig = false;
+    for await (const c of req) { size += c.length; if (size > MAX_FILE + 64 * 1024) { tooBig = true; break; } chunks.push(c); }
+    const fail = err => vportalView(req, res, token, { err, status: 400, noCount: true });
+    if (tooBig) return fail('Ukuran file melebihi 10 MB.');
+    const mp = parseMultipart(Buffer.concat(chunks), req.headers['content-type']);
+    if (!mp) return fail('Formulir tidak valid.');
+    const f = mp.fields, number = String(f.number || '').trim().slice(0, 60), date = String(f.date || ''), amount = Math.round(+f.amount * 100) / 100;
+    if (!number || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !(amount > 0)) return fail('Lengkapi nomor, tanggal, dan jumlah faktur.');
+    if (!mp.file || !VP_MIME.test(mp.file.mime)) return fail('Lampirkan file faktur berformat PDF, JPG, PNG, atau WEBP.');
+    const list = inboxOf(p.cid);
+    if (list.filter(x => x.vendorId === p.vendor.id && x.status === 'new').length >= 30) return fail('Terlalu banyak faktur menunggu pemeriksaan. Hubungi pembeli.');
+    if (list.some(x => x.vendorId === p.vendor.id && x.number === number && x.status !== 'rejected')) return fail(`Faktur ${number} sudah pernah dikirim.`);
+    const fid = A.newId(), fname = mp.file.name.replace(/[\r\n"\\/]/g, '_').slice(0, 200);
+    db.prepare('INSERT INTO files (id, company_id, name, mime, size, data, created_at, created_by) VALUES (?,?,?,?,?,?,?,?)').run(fid, p.cid, fname, mp.file.mime, mp.file.data.length, mp.file.data, now(), null);
+    list.push({ id: A.newId(), vendorId: p.vendor.id, number, date, amount, po: String(f.po || '').slice(0, 40), note: String(f.note || '').slice(0, 1000), file: { id: fid, name: fname, size: mp.file.data.length, mime: mp.file.mime }, at: now(), status: 'new' });
+    kvSet(p.cid, 'vendor_inbox', list.slice(-500));
+    audit({ id: null, company_id: p.cid, name: 'Portal pemasok' }, 'portal', 'vendors', p.vendor.id, `${p.vendor.name} mengirim faktur ${number} lewat portal`);
+    res.writeHead(303, { Location: `/vportal/${encodeURIComponent(token)}?ok=sent`, 'Cache-Control': 'no-store' }); res.end();
+  }
+  on('GET', '/api/vendor-inbox', true, ({ user }) => { purchAccess(user); return { inbox: inboxOf(user.company_id).slice().reverse() }; });
+  on('PUT', '/api/vendor-inbox/:id', true, ({ user, params, body }) => {
+    needRole(user, 'admin', 'standard'); purchAccess(user);
+    const list = inboxOf(user.company_id), x = list.find(i => i.id === params.id);
+    if (!x) throw new HttpError(404, 'Kiriman tidak ditemukan');
+    if (!['new', 'processed', 'rejected'].includes(body.status)) throw bad('Status tidak valid');
+    Object.assign(x, { status: body.status, billId: String(body.billId || '').slice(0, 40), reason: String(body.reason || '').slice(0, 200), by: user.name, doneAt: now() });
+    kvSet(user.company_id, 'vendor_inbox', list);
+    return { item: x };
+  });
 
   /* ---------- Email ---------- */
   const SMTP_FIELDS = ['host', 'port', 'secure', 'user', 'fromName', 'fromEmail', 'replyTo', 'autoRemind', 'remindDays'];
@@ -1283,6 +1388,8 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     for (const m of Object.keys(P.MODULES)) modules[m] = P.LEVELS[p.modules?.[m]] ? p.modules[m] : 'none';
     return { preset: 'custom', modules };
   }
+  /* Daftar singkat pengguna (nama & peran) untuk penyetuju dan penugasan; tanpa email */
+  on('GET', '/api/users/brief', true, ({ user }) => ({ users: db.prepare('SELECT id, name, role FROM users WHERE company_id = ? AND active = 1 ORDER BY created_at').all(user.company_id) }));
   on('GET', '/api/users', true, ({ user }) => {
     needRole(user, 'admin');
     return { users: db.prepare('SELECT * FROM users WHERE company_id = ? ORDER BY created_at').all(user.company_id).map(publicUser) };
@@ -1379,6 +1486,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const pa = url.pathname.match(/^\/portal\/([^/]+)\/estimates\/([^/]+)\/accept$/);
     if (pa && req.method === 'POST') {
       try { return await portalAccept(req, res, decodeURIComponent(pa[1]), decodeURIComponent(pa[2])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
+    }
+    const vp = url.pathname.match(/^\/vportal\/([^/]+)$/);
+    if (vp && (req.method === 'GET' || req.method === 'HEAD')) {
+      try { return vportalView(req, res, decodeURIComponent(vp[1])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
+    }
+    const vu = url.pathname.match(/^\/vportal\/([^/]+)\/upload$/);
+    if (vu && req.method === 'POST') {
+      try { return await vportalUpload(req, res, decodeURIComponent(vu[1])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
     }
     const pp = url.pathname.match(/^\/p\/([^/]+)\/pay$/);
     if (pp && req.method === 'POST') {

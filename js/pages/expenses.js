@@ -2,7 +2,7 @@
 /* =========================================================
    Pengeluaran & Pemasok
    ========================================================= */
-const EXP_TABS = [['#/expenses', 'Pengeluaran'], ['#/purchase-orders', 'Pesanan Pembelian'], ['#/receipts', 'Penerimaan barang'], ['#/claims', 'Klaim karyawan'], ['#/vendors', 'Pemasok']];
+const EXP_TABS = [['#/expenses', 'Pengeluaran'], ['#/purchase-orders', 'Pesanan Pembelian'], ['#/receipts', 'Penerimaan barang'], ['#/claims', 'Klaim karyawan'], ['#/approvals', 'Persetujuan'], ['#/bulk-pay', 'Bayar massal'], ['#/vendor-inbox', 'Faktur masuk'], ['#/vendors', 'Pemasok']];
 const EXP_TYPES = ['expense', 'bill', 'billPayment', 'vendorCredit'];
 const EXP_NEW = [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['purchaseOrder', 'Pesanan pembelian'], ['vendorCredit', 'Kredit pemasok'], ['aiReceipt', 'Dari foto struk (AI)']];
 const PO_FILTERS = { '': 'Semua status', open: 'Terbuka', closed: 'Ditutup / ditagih' };
