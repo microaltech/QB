@@ -111,6 +111,11 @@ route('/pipeline', p => pageCRM(p), 'sales');
 route('/work-orders', p => pageWorkOrders(p), 'sales');
 route('/marketplace', () => pageMarketplace(), 'sales');
 route('/esign', () => pageEsign(), 'sales');
+route('/financing', p => pageFinancing(p), 'banking');
+route('/leases', p => pageLeases(p), 'banking');
+route('/time-deposits', p => pageTimeDeposits(p), 'banking');
+route('/giro', p => pageGiro(p), 'banking');
+route('/allocations', p => pageAllocations(p), 'accounting');
 route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 
