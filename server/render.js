@@ -130,6 +130,37 @@ ${v.noun === 'Faktur' && v.balance > 0 && co.payInstructions ? `<div class="pay"
 ${extra.payUrl && v.noun === 'Faktur' && v.balance > 0 ? `<form method="post" action="${esc(extra.payUrl)}" style="display:inline"><button class="btn paynow" type="submit">Bayar sekarang (QRIS / Virtual Account)</button></form> ` : ''}${extra.payMsg ? `<p class="muted">${esc(extra.payMsg)}</p>` : ''}<button class="btn" onclick="window.print()">Cetak / simpan PDF</button>
 </div><p class="muted" style="text-align:center;font-size:12px">Dikirim melalui BukuKas</p></div></body></html>`;
 }
+/* Portal pelanggan: ringkasan saldo, daftar faktur & penawaran, riwayat pembayaran */
+function portalPage(d) {
+  const { co, cust, invoices, estimates, history, token, msg } = d;
+  const open = invoices.filter(i => i.balance > 0.004), due = open.filter(i => i.dueDate && i.dueDate < d.today);
+  const cur = open[0]?.cur || 'IDR';
+  const tot = open.reduce((a, i) => a + (i.cur === cur ? i.balance : 0), 0), over = due.reduce((a, i) => a + (i.cur === cur ? i.balance : 0), 0);
+  const invRow = i => `<tr><td><a href="${esc(i.link)}">${esc(i.number)}</a></td><td>${dateLong(i.date)}</td><td>${i.dueDate ? dateLong(i.dueDate) : ''}</td><td class="r">${money(i.total, i.cur)}</td><td class="r"><b>${money(i.balance, i.cur)}</b></td><td>${i.balance <= 0.004 ? '<span class="pill ok">Lunas</span>' : i.dueDate && i.dueDate < d.today ? '<span class="pill bad">Terlambat</span>' : '<span class="pill due">Belum dibayar</span>'}</td><td class="r">${i.balance > 0.004 ? `<a class="btn sm paynow" href="${esc(i.link)}">Lihat &amp; bayar</a>` : `<a class="btn sm" href="${esc(i.link)}">Lihat</a>`}</td></tr>`;
+  return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Portal pelanggan · ${esc(co.name)}</title>
+<style>
+body{margin:0;background:#f4f6f5;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1d2a24}
+.wrap{max-width:960px;margin:0 auto;padding:24px 16px}.card{background:#fff;border:1px solid #e3e8e5;border-radius:12px;padding:22px;margin-bottom:16px}
+.co{font-size:20px;font-weight:700;color:#0e7a4f}.muted{color:#5f6d66;font-size:14px}h2{font-size:17px;margin:0 0 12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.stat b{display:block;font-size:24px;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px 6px;border-bottom:1px solid #eef1ef;text-align:left;vertical-align:middle}th{font-size:12px;color:#5f6d66;text-transform:uppercase}.r{text-align:right}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}.ok{background:#dff3e8;color:#0e7a4f}.due{background:#fdf1dc;color:#8a5a00}.bad{background:#fde3e1;color:#a12a1f}
+.btn{display:inline-block;padding:7px 12px;border-radius:8px;border:1px solid #c9d3ce;background:#fff;color:#1d2a24;text-decoration:none;font-size:13px;cursor:pointer}.paynow{background:#0e7a4f;border-color:#0e7a4f;color:#fff}
+.sm{padding:5px 10px}.neg{color:#a12a1f}.msg{background:#dff3e8;color:#0e7a4f;padding:10px 14px;border-radius:8px;margin-bottom:14px}
+input{padding:6px 8px;border:1px solid #c9d3ce;border-radius:6px;font-size:13px}
+@media(max-width:640px){.hide-s{display:none}}
+</style></head><body><div class="wrap">
+<div class="card"><div class="co">${esc(co.name)}</div><div class="muted">Portal pelanggan untuk <b>${esc(cust.name)}</b>${cust.company && cust.company !== cust.name ? ' · ' + esc(cust.company) : ''}</div></div>
+${msg ? `<div class="msg">${esc(msg)}</div>` : ''}
+<div class="card stats"><div class="stat"><span class="muted">Total tagihan terbuka</span><b>${money(tot, cur)}</b></div><div class="stat"><span class="muted">Sudah jatuh tempo</span><b class="${over > 0 ? 'neg' : ''}">${money(over, cur)}</b></div><div class="stat"><span class="muted">Faktur terbuka</span><b>${open.length}</b></div></div>
+<div class="card"><h2>Faktur</h2>${invoices.length ? `<table><thead><tr><th>No.</th><th>Tanggal</th><th class="hide-s">Jatuh tempo</th><th class="r">Total</th><th class="r">Sisa</th><th>Status</th><th></th></tr></thead><tbody>${invoices.map(invRow).join('')}</tbody></table>` : '<p class="muted">Belum ada faktur.</p>'}</div>
+${estimates.length ? `<div class="card"><h2>Penawaran</h2><table><thead><tr><th>No.</th><th>Tanggal</th><th>Berlaku s.d.</th><th class="r">Total</th><th>Status</th><th></th></tr></thead><tbody>${estimates.map(e => `<tr><td><a href="${esc(e.link)}">${esc(e.number)}</a></td><td>${dateLong(e.date)}</td><td>${e.expiryDate ? dateLong(e.expiryDate) : ''}</td><td class="r">${money(e.total, e.cur)}</td><td>${e.status === 'accepted' ? '<span class="pill ok">Disetujui</span>' : e.status === 'rejected' ? '<span class="pill bad">Ditolak</span>' : e.status === 'invoiced' ? '<span class="pill ok">Sudah difakturkan</span>' : '<span class="pill due">Menunggu</span>'}</td><td class="r">${e.canAccept ? `<form method="post" action="/portal/${esc(token)}/estimates/${esc(e.id)}/accept" style="display:flex;gap:6px;justify-content:flex-end"><input name="name" placeholder="Nama Anda" required maxlength="80"><button class="btn sm paynow" type="submit">Setujui</button></form>` : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${history.length ? `<div class="card"><h2>Riwayat pembayaran</h2><table><thead><tr><th>Tanggal</th><th>No.</th><th>Keterangan</th><th class="r">Jumlah</th></tr></thead><tbody>${history.map(h => `<tr><td>${dateLong(h.date)}</td><td>${esc(h.number)}</td><td>${esc(h.desc)}</td><td class="r">${money(h.amount, h.cur)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${co.payInstructions ? `<div class="card"><h2>Cara pembayaran</h2><div class="muted" style="white-space:pre-line">${esc(co.payInstructions)}</div></div>` : ''}
+<p class="muted" style="text-align:center;font-size:12px">Ada pertanyaan? Hubungi ${esc(co.name)}${co.email ? ' · ' + esc(co.email) : ''}${co.phone ? ' · ' + esc(co.phone) : ''}</p></div></body></html>`;
+}
+
 function simplePage(title, msg) {
   return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title></head>
 <body style="font-family:system-ui,Arial,sans-serif;background:#f4f6f5;color:#1d2a24;display:grid;place-items:center;min-height:100vh;margin:0"><div style="background:#fff;padding:32px;border-radius:12px;border:1px solid #e3e8e5;max-width:420px;text-align:center"><h2 style="margin-top:0">${esc(title)}</h2><p>${esc(msg)}</p></div></body></html>`;
@@ -157,4 +188,4 @@ const sanitizeDoc = h => String(h || '').slice(0, 2000000)
   .replace(/(href|src)\s*=\s*("|')\s*(javascript|vbscript):[^"']*\2/gi, '$1="#"')
   .replace(/src\s*=\s*("|')(?!data:image\/(png|jpe?g|gif|webp);base64,)[^"']*\1/gi, 'src=""');
 
-module.exports = { emailDocHTML, sanitizeDoc, salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };
+module.exports = { portalPage, emailDocHTML, sanitizeDoc, salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };

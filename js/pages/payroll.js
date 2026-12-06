@@ -39,6 +39,7 @@ function openEmployeeForm(id) {
     <label class="check"><input type="checkbox" name="bpjsTk" ${e.bpjsTk !== false ? 'checked' : ''}> BPJS Ketenagakerjaan (JHT, JKK, JKM)</label>
     <label class="check"><input type="checkbox" name="jp" ${e.jp !== false ? 'checked' : ''}> Jaminan Pensiun (JP)</label>
     <label class="check"><input type="checkbox" name="noTax" ${e.noTax ? 'checked' : ''}> Tidak dipotong PPh 21</label>
+    ${field('Komisi penjualan (% dari penjualan yang dibayar)', `<input class="input num" type="number" step="any" min="0" max="100" name="commissionPct" value="${e.commissionPct ?? ''}" placeholder="kosong = bukan sales">`)}
     ${src ? `<label class="check"><input type="checkbox" name="active" ${e.active !== false ? 'checked' : ''}> Aktif</label>` : ''}
     <h3 class="section-title span3">Saldo awal tahun berjalan <span class="muted small">— penghasilan sebelum memakai BukuKas, untuk perhitungan PPh 21 setahun di bulan Desember</span></h3>
     ${field('Tahun', `<input class="input" type="number" name="priorYear" value="${esc(e.priorYear || todayISO().slice(0, 4))}">`)}${field('Penghasilan bruto s.d. bulan lalu', `<input class="input num" type="number" step="any" name="priorBruto" value="${num(e.priorBruto) || ''}" placeholder="0">`)}${field('PPh 21 sudah dipotong', `<input class="input num" type="number" step="any" name="priorPph21" value="${num(e.priorPph21) || ''}" placeholder="0">`)}
@@ -115,6 +116,7 @@ function openPayrunForm(id) {
       ${field('Memo', `<input class="input" name="memo" value="${esc(run.memo || '')}">`)}
     </div>
     <div data-decwarn></div>
+    ${PAYRUN_EXT.length ? `<div class="filters">${PAYRUN_EXT.map(x => x.tools ? x.tools(run) : '').join('')}</div>` : ''}
     <div class="table-wrap"><table class="table payrun"><thead><tr><th></th><th>Karyawan</th>${PAY_INPUTS.map(([, l]) => `<th class="num">${l}</th>`).join('')}<th class="num">Bruto</th><th class="num" title="Iuran BPJS bagian karyawan">BPJS kary.</th><th class="num">PPh 21</th><th class="num">Diterima</th><th></th></tr></thead>
       <tbody>${emps.map(rowHTML).join('') || `<tr><td colspan="14" class="empty">Belum ada karyawan aktif.</td></tr>`}</tbody>
       <tfoot><tr><td></td><td><b>Total</b></td>${PAY_INPUTS.map(() => '<td></td>').join('')}<td class="num" data-t="gross"></td><td class="num" data-t="bpjs"></td><td class="num" data-t="pph"></td><td class="num" data-t="net"></td><td></td></tr></tfoot></table></div>
@@ -145,6 +147,7 @@ function openPayrunForm(id) {
     $('[data-sum]', f).innerHTML = [['Beban gaji', t.gross], ['Beban BPJS perusahaan', t.employer], ['Disetor ke BPJS', t.employer + t.employee], ['PPh 21 disetor', t.pph21], ['Total biaya perusahaan', t.gross + t.employer], ['Ditransfer ke karyawan', t.net]].map(([k, v]) => `<div class="card stat"><span class="muted">${k}</span><b>${money(v)}</b></div>`).join('');
   };
   f.addEventListener('input', recalc); f.addEventListener('change', recalc); recalc();
+  for (const x of PAYRUN_EXT) if (x.bind) x.bind(f, { run, src, recalc, period: () => f.period.value || period });
   f.addEventListener('click', e => { const s = e.target.closest('[data-slip]'); if (s) printPayslip(id, s.dataset.slip); });
   if (src) {
     $('[data-act=delete]', m.el).onclick = async () => {
@@ -162,6 +165,7 @@ function openPayrunForm(id) {
     if (DB.payruns.some(r => r.id !== id && r.period === d.period) && !await confirmDialog(`Sudah ada penggajian untuk ${periodLabel(d.period)}. Tetap simpan sebagai penggajian tambahan?`, { okText: 'Simpan' })) return;
     if (!await closeGuard([d.date, src?.date])) return;
     const out = Object.assign(src ? structuredClone(src) : { id: uid(), created: new Date().toISOString() }, { period: d.period, date: d.date, payAcct: d.payAcct, number: d.number.trim(), memo: d.memo, salaryAcct: salaryAcctId(), lines: computed });
+    for (const x of PAYRUN_EXT) if (x.read) x.read(out, f);
     try { const saved = await saveTxn('payrun', out); toast(`Penggajian ${periodLabel(saved.period)} tersimpan`); } catch (e) { toast(errMsg(e), 'err'); return; }
     m.close(); refresh(); if (andNew) openPayrunForm(null);
   };

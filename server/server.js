@@ -556,6 +556,60 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     html(200, R.publicPage(docViewFor(link.company_id, link.coll, d), { nsfp: link.coll === 'invoices' ? d.fpNumber : '', payUrl: gw?.provider && gw.secretKey && link.coll === 'invoices' ? `/p/${token}/pay` : '', payMsg }));
   }
 
+  /* ---------- Portal pelanggan (tanpa login, lewat tautan rahasia) ---------- */
+  on('POST', '/api/portal', true, ({ user, body }) => {
+    notApi(user);
+    if (P.effective(user).sales === 'none') throw new HttpError(403, 'Anda tidak memiliki akses ke modul penjualan');
+    const cid = user.company_id, custId = String(body.customerId || '');
+    if (!getRec(cid, 'customers', custId)) throw new HttpError(404, 'Pelanggan tidak ditemukan');
+    if (body.rotate) { db.prepare("DELETE FROM share_links WHERE company_id = ? AND coll = 'portal' AND rec_id = ?").run(cid, custId); audit(user, 'portal', 'customers', custId, 'Membuat ulang tautan portal pelanggan'); }
+    const token = shareToken(user, 'portal', custId);
+    const row = db.prepare('SELECT views, last_view FROM share_links WHERE token = ?').get(token);
+    return { url: '/portal/' + token, views: row.views || 0, lastView: row.last_view || null };
+  });
+  function portalLink(token) {
+    const link = /^[\w-]{10,64}$/.test(token) ? db.prepare("SELECT * FROM share_links WHERE token = ? AND coll = 'portal'").get(token) : null;
+    const cust = link && getRec(link.company_id, 'customers', link.rec_id);
+    return cust ? { link, cust, cid: link.company_id } : null;
+  }
+  const htmlOut = (res, status, body) => { res.writeHead(status, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'" }); res.end(body); };
+  function portalView(req, res, token) {
+    const p = portalLink(token);
+    if (!p) return htmlOut(res, 404, R.simplePage('Portal tidak ditemukan', 'Tautan ini tidak berlaku lagi. Hubungi penjual untuk tautan baru.'));
+    const { cid, cust } = p;
+    db.prepare('UPDATE share_links SET views = views + 1, last_view = ? WHERE token = ?').run(now(), token);
+    const co = settingsOf(cid), sys = { company_id: cid, id: null };
+    const recs = { payments: listRecs(cid, 'payments'), creditMemos: listRecs(cid, 'creditMemos') };
+    const mine = coll => listRecs(cid, coll).filter(d => d.customerId === cust.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const invoices = mine('invoices').map(d => ({ ...R.docView('invoices', d, co, cust, recs), id: d.id, link: '/p/' + shareToken(sys, 'invoices', d.id) }))
+      .sort((a, b) => (b.balance > 0.004) - (a.balance > 0.004) || String(b.date).localeCompare(String(a.date))).slice(0, 100);
+    const today = now().slice(0, 10);
+    const estimates = mine('estimates').slice(0, 30).map(d => ({ ...R.docView('estimates', d, co, cust), id: d.id, status: d.status || 'pending', link: '/p/' + shareToken(sys, 'estimates', d.id), canAccept: (!d.status || d.status === 'pending') && (!d.expiryDate || d.expiryDate >= today) }));
+    const history = [
+      ...mine('payments').map(d => ({ date: d.date, number: d.number || '', desc: d.method || 'Pembayaran', amount: Number(d.amount) || (d.applied || []).reduce((a, x) => a + (Number(x.amount) || 0), 0), cur: d.currency || 'IDR' })),
+      ...mine('salesReceipts').map(d => ({ date: d.date, number: d.number || '', desc: 'Kuitansi penjualan', amount: R.salesTotals(d).total, cur: d.currency || 'IDR' })),
+    ].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 30);
+    const msg = { accepted: 'Terima kasih, penawaran telah disetujui. Kami akan segera menindaklanjuti.' }[new URL(req.url, 'http://x').searchParams.get('ok')] || '';
+    htmlOut(res, 200, R.portalPage({ co: { ...co, name: getCompany(cid).name }, cust, invoices, estimates, history, token, today, msg }));
+  }
+  async function portalAccept(req, res, token, estId) {
+    let raw = '';
+    for await (const c of req) { raw += c; if (raw.length > 4000) break; }
+    const p = portalLink(token);
+    const est = p && getRec(p.cid, 'estimates', estId);
+    if (!est || est.customerId !== p.cust.id) return htmlOut(res, 404, R.simplePage('Penawaran tidak ditemukan', 'Penawaran ini tidak tersedia.'));
+    const name = String(new URLSearchParams(raw).get('name') || '').trim().slice(0, 80);
+    const back = () => { res.writeHead(303, { Location: `/portal/${encodeURIComponent(token)}?ok=accepted`, 'Cache-Control': 'no-store' }); res.end(); };
+    if (est.status && est.status !== 'pending') return back();
+    if (!name) return htmlOut(res, 400, R.simplePage('Nama wajib diisi', 'Kembali dan isi nama Anda untuk menyetujui penawaran.'));
+    const cur = db.prepare("SELECT rev FROM records WHERE company_id = ? AND coll = 'estimates' AND id = ?").get(p.cid, estId);
+    const sys = { id: null, company_id: p.cid, name: 'Portal pelanggan', role: 'admin' }, ctx = { closeOk: true };
+    tx(db, () => writeRecord(sys, 'estimates', estId, { ...est, status: 'accepted', acceptedBy: name, acceptedAt: now(), acceptedVia: 'portal' }, cur.rev, ctx));
+    audit(sys, 'portal', 'estimates', estId, `Penawaran ${est.number || ''} disetujui oleh ${name} lewat portal`);
+    setImmediate(() => fireHooks(p.cid, ctx.changes));
+    back();
+  }
+
   /* ---------- Email ---------- */
   const SMTP_FIELDS = ['host', 'port', 'secure', 'user', 'fromName', 'fromEmail', 'replyTo', 'autoRemind', 'remindDays'];
   on('GET', '/api/email/settings', true, ({ user }) => {
@@ -1075,6 +1129,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const pm = url.pathname.match(/^\/p\/([^/]+)$/);
     if (pm && (req.method === 'GET' || req.method === 'HEAD')) {
       try { return publicDoc(req, res, decodeURIComponent(pm[1])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
+    }
+    const po = url.pathname.match(/^\/portal\/([^/]+)$/);
+    if (po && (req.method === 'GET' || req.method === 'HEAD')) {
+      try { return portalView(req, res, decodeURIComponent(po[1])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
+    }
+    const pa = url.pathname.match(/^\/portal\/([^/]+)\/estimates\/([^/]+)\/accept$/);
+    if (pa && req.method === 'POST') {
+      try { return await portalAccept(req, res, decodeURIComponent(pa[1]), decodeURIComponent(pa[2])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
     }
     const pp = url.pathname.match(/^\/p\/([^/]+)\/pay$/);
     if (pp && req.method === 'POST') {

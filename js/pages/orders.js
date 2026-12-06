@@ -32,7 +32,7 @@ function soActions(so) {
   if (!so || so.status === 'closed' || !can('write')) return '';
   const p = soProgress(so), b = [];
   if (p.some(x => x.delivered < x.ordered)) b.push(`<button class="btn sm link" data-so-deliver="${so.id}">Surat jalan</button>`);
-  if (p.some(x => x.invoiced < x.ordered)) b.push(`<button class="btn sm link" data-so-invoice="${so.id}">Faktur</button>`);
+  if (p.some(x => x.invoiced < x.ordered)) b.push(`<button class="btn sm link" data-so-dp="${so.id}" title="Faktur uang muka (DP)">Uang muka</button>`, `<button class="btn sm link" data-so-invoice="${so.id}">Faktur</button>`);
   return b.join('');
 }
 /* Pesanan → faktur. Barang yang sudah dikirim lewat surat jalan tidak mengurangi stok lagi (noStock). */
@@ -51,6 +51,7 @@ function convertSO(soId) {
     if (left - shipped > 0) lines.push(Object.assign({}, base, { qty: round2(left - shipped) }));
   });
   if (!lines.length) { toast('Semua baris pesanan sudah difakturkan', 'err'); return; }
+  if (typeof dpDeductLines === 'function') lines.push(...dpDeductLines(soId));
   Object.assign(t, { lines, note: DB.company.invoiceNote, terms: getCustomer(so.customerId)?.terms ?? DB.company.defaultTerms, warehouseId: so.warehouseId });
   delete t.shipDate; delete t.status;
   const dIds = DB.deliveries.filter(d => d.soId === soId && !d.invoiceId).map(d => d.id);
@@ -239,9 +240,10 @@ function posTotals() {
 }
 function drawPOSCart() {
   const s = posState(), box = $('[data-poscart]'); if (!box) return;
+  if (typeof priceFor === 'function') for (const c of s.cart) { const it = getItem(c.itemId); if (it) { const pr = priceFor(it, s.customerId, c.qty, todayISO()); c.rate = pr.price; c.note = pr.note; } }
   const t = posTotals();
   const change = num(s.paid) - t.total;
-  box.innerHTML = `${s.cart.length ? `<table class="table pos-lines">${s.cart.map((c, i) => `<tr><td><b>${esc(c.name)}</b><div class="muted small">${money(c.rate)}</div></td><td><div class="qty"><button class="icon-btn" data-pos-dec="${i}">−</button><input class="input num xs" data-pos-qty="${i}" value="${c.qty}"><button class="icon-btn" data-pos-inc="${i}">+</button></div></td><td class="num">${money(c.qty * c.rate, false)}</td></tr>`).join('')}</table>` : '<div class="empty">Pilih produk di sebelah kiri.</div>'}
+  box.innerHTML = `${s.cart.length ? `<table class="table pos-lines">${s.cart.map((c, i) => `<tr><td><b>${esc(c.name)}</b><div class="muted small">${money(c.rate)}${c.note ? ` · <span class="pos">${esc(c.note)}</span>` : ''}</div></td><td><div class="qty"><button class="icon-btn" data-pos-dec="${i}">−</button><input class="input num xs" data-pos-qty="${i}" value="${c.qty}"><button class="icon-btn" data-pos-inc="${i}">+</button></div></td><td class="num">${money(c.qty * c.rate, false)}</td></tr>`).join('')}</table>` : '<div class="empty">Pilih produk di sebelah kiri.</div>'}
     <div class="totals"><div><span>Subtotal</span><b>${money(t.subtotal)}</b></div><div><span>${esc(DB.company.taxName || 'PPN')} ${num(DB.company.taxRate)}%</span><b>${money(t.tax)}</b></div><div class="grand"><span>Total</span><b>${money(t.total)}</b></div></div>
     <div class="grid g2">
       ${field('Pelanggan', `<select class="input" data-pos-f="customerId">${options(activeOnly(DB.customers, s.customerId), s.customerId, { blank: 'Pelanggan umum' })}</select>`)}
@@ -282,6 +284,8 @@ function posAdd(itemId) {
   const s = posState(), it = getItem(itemId); if (!it) return;
   const c = s.cart.find(x => x.itemId === itemId);
   if (c) c.qty++; else s.cart.push({ itemId, name: it.name, rate: num(it.price), qty: 1, taxable: it.taxable !== false });
+  const line = c || s.cart.at(-1);
+  if (typeof priceFor === 'function') { const pr = priceFor(it, s.customerId, line.qty, todayISO()); line.rate = pr.price; line.note = pr.note; }
   drawPOSCart();
 }
 async function posCheckout() {
