@@ -3,7 +3,7 @@
    Persediaan: multi-gudang, transfer stok, stok opname,
    paket/rakitan, kartu stok
    ========================================================= */
-const INV_TABS = [['#/stock', 'Stok per gudang'], ['#/stock-transfers', 'Transfer stok'], ['#/stock-counts', 'Stok opname'], ['#/warehouses', 'Gudang'], ['#/labels', 'Label barcode'], ['#/products', 'Produk &amp; Layanan']];
+const INV_TABS = [['#/stock', 'Stok per gudang'], ['#/stock-transfers', 'Transfer stok'], ['#/stock-counts', 'Stok opname'], ['#/production', 'Produksi'], ['#/landed-costs', 'Biaya pendaratan'], ['#/warehouses', 'Gudang'], ['#/labels', 'Label barcode'], ['#/products', 'Produk &amp; Layanan']];
 const whList = () => DB.warehouses.length ? DB.warehouses.filter(w => w.active !== false) : [{ id: 'main', name: 'Gudang utama' }];
 const reorderOf = it => num(it.reorder) || 5;
 const stockItems = () => DB.items.filter(i => i.type === 'inventory' && i.active !== false).sort((a, b) => a.name.localeCompare(b.name));

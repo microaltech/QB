@@ -40,7 +40,7 @@ function txnActions(t) {
   if (t.type === 'salesOrder') return soActions(getTxn('salesOrder', t.id)) || `<button class="btn sm link" data-open="${t.type}" data-id="${t.id}">Lihat/Ubah</button>`;
   if (t.type === 'delivery') return `<button class="btn sm link" data-print="delivery:${t.id}">Cetak</button>`;
   if (t.type === 'bill' && t.balance > 0 && t.approval === 'pending') return can('admin') ? `<button class="btn sm" data-bill-approve="${t.id}">Setujui</button>` : statusPill({ key: 'open', label: 'Menunggu persetujuan' });
-  if (t.type === 'purchaseOrder' && t.status.key === 'open') return `<button class="btn sm link" data-po-bill="${t.id}">Buat tagihan</button>`;
+  if (t.type === 'purchaseOrder' && t.status.key === 'open') return `${getTxn('purchaseOrder', t.id)?.lines.some(l => getItem(l.itemId)?.type === 'inventory') ? `<button class="btn sm link" data-po-receive="${t.id}">Terima barang</button>` : ''}<button class="btn sm link" data-po-bill="${t.id}">Buat tagihan</button>`;
   if (t.type === 'invoice' || t.type === 'salesReceipt') return `<button class="btn sm link" data-print="${t.type}:${t.id}">Cetak</button>`;
   if (t.type === 'bill' && t.balance > 0) return `<button class="btn sm link" data-paybill="${t.id}">Bayar tagihan</button>`;
   return `<button class="btn sm link" data-open="${t.type}" data-id="${t.id}">Lihat/Ubah</button>`;
