@@ -159,4 +159,58 @@ async function ask({ question, history = [], run, companyName, today }) {
   return { answer: 'Maaf, pertanyaan ini butuh terlalu banyak langkah. Coba persempit pertanyaannya.', tools: used };
 }
 
-module.exports = { enabled, setClient, readReceipt, ask, TOOLS, MODEL };
+/* ---------- 3) Saran kategori mutasi bank ---------- */
+const CATEGORIZE_SCHEMA = {
+  type: 'object',
+  properties: {
+    results: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'id mutasi persis seperti diberikan' },
+          account: { type: 'string', description: 'Nama akun persis dari daftar akun, atau kosong bila tidak cukup yakin' },
+          payee: { type: 'string', description: 'Nama pemasok/pelanggan persis dari daftar, atau kosong' },
+          confidence: { type: 'number', description: 'Keyakinan 0 sampai 1' },
+          reason: { type: 'string', description: 'Alasan singkat, maksimal 15 kata, bahasa Indonesia' },
+        },
+        required: ['id', 'account', 'payee', 'confidence', 'reason'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['results'],
+  additionalProperties: false,
+};
+async function categorizeBank({ lines, accounts, payees, examples, companyName }) {
+  const fmt = n => (n < 0 ? 'keluar ' : 'masuk ') + Math.abs(Math.round(n)).toLocaleString('id-ID');
+  const prompt = [
+    `Perusahaan: ${companyName}.`,
+    'Daftar akun (nama | tipe):', ...accounts.map(a => `- ${a.name} | ${a.typeLabel}`),
+    '', 'Daftar pemasok & pelanggan:', ...(payees.length ? payees.map(p => `- ${p.name} (${p.kind === 'vendor' ? 'pemasok' : 'pelanggan'})`) : ['(kosong)']),
+    '', 'Contoh mutasi yang sudah dikategorikan pengguna (keterangan → akun / pihak):', ...(examples.length ? examples.map(e => `- "${e.desc}" ${fmt(e.amount)} → ${e.account}${e.payee ? ' / ' + e.payee : ''}`) : ['(belum ada)']),
+    '', 'Kategorikan mutasi berikut:', ...lines.map(l => `- id=${l.id} | ${l.date} | ${fmt(l.amount)} | "${l.desc}"`),
+  ].join('\n');
+  const r = await create({
+    max_tokens: 16000,
+    output_config: { effort: 'low', format: { type: 'json_schema', schema: CATEGORIZE_SCHEMA } },
+    system: 'Anda membantu mengkategorikan mutasi rekening bank usaha di Indonesia untuk pembukuan. Uang keluar biasanya beban, aset, pembayaran utang, atau transfer ke rekening lain; uang masuk biasanya pendapatan, pelunasan piutang, modal, pinjaman, atau transfer masuk. Pakai pola dari contoh pengguna bila mirip. Pilih akun hanya dari daftar, tulis namanya persis. Bila ragu, kosongkan akun dan beri keyakinan rendah. Satu hasil untuk setiap id.',
+    messages: [{ role: 'user', content: prompt }],
+  });
+  let out;
+  try { out = JSON.parse(textOf(r)); } catch (_) { throw aiErr(502, 'Jawaban AI tidak dapat dibaca'); }
+  return Array.isArray(out.results) ? out.results : [];
+}
+
+/* ---------- 4) Paragraf analisis untuk ringkasan bulanan ---------- */
+async function narrateSummary({ summary, companyName }) {
+  const r = await create({
+    max_tokens: 2000,
+    output_config: { effort: 'low' },
+    system: 'Anda analis keuangan yang menulis untuk pemilik usaha kecil-menengah di Indonesia. Tulis 3–5 kalimat dalam bahasa Indonesia yang lugas: apa yang terjadi bulan ini, penyebab utama yang terlihat dari angka, dan satu-dua hal yang perlu diperhatikan bulan depan. Gunakan hanya angka dari data; format Rupiah seperti Rp 1.234.567. Tanpa judul, tanpa daftar berpoin, tanpa Markdown.',
+    messages: [{ role: 'user', content: `Data ringkasan bulanan ${companyName} (JSON):\n${JSON.stringify(summary)}` }],
+  });
+  return textOf(r).trim().slice(0, 1500);
+}
+
+module.exports = { enabled, setClient, readReceipt, ask, categorizeBank, narrateSummary, TOOLS, MODEL };

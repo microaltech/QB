@@ -38,6 +38,7 @@ function runReport(data, key, params = {}) {
   return vm.runInContext(`(() => {
     DB = normalizeDB(__data); _ledger = null; if (typeof _stock !== 'undefined') _stock = null;
     ensureSysAccounts(DB);
+    if (typeof syncCustomReports === 'function') syncCustomReports();
     const meta = REPORT_META[__key];
     if (!meta) throw new Error('Laporan tidak dikenal: ' + __key);
     const r = buildReport(__key, __params);
@@ -56,6 +57,7 @@ function runQuery(data, name, args = {}) {
     let out;
     switch (__name) {
       case 'list_reports':
+        if (typeof syncCustomReports === 'function') syncCustomReports();
         out = REPORTS.map(g => ({ group: g.group, reports: g.items.map(x => Array.isArray(x) ? { key: x[0], title: x[1], desc: x[2] || '' } : { key: x, title: (REPORT_META[x] || {}).title || x }) }));
         out.push({ periods: PERIODS, note: 'Gunakan period=custom dengan from/to (YYYY-MM-DD) untuk rentang lain.' });
         break;

@@ -51,10 +51,11 @@ const ASOF_REPORTS = ['bs', 'ar_aging', 'ap_aging', 'open_inv', 'unpaid_bills', 
 
 function pageReports() {
   const fav = lsGet('bukukas.fav', ['pl', 'bs', 'ar_aging']);
-  return pageHead('Laporan') + `
+  if (typeof syncCustomReports === 'function') syncCustomReports();
+  return pageHead('Laporan', `<a class="btn" href="#/anomalies">Deteksi anomali</a><a class="btn primary" href="#/custom-reports">${icon('plus', 16)} Laporan kustom</a>`) + `
     <h3 class="section-title">Favorit</h3>
     <div class="report-favs">${fav.filter(k => REPORT_META[k]).map(k => `<a class="card report-fav" href="#/report/${k}"><b>${REPORT_META[k].title}</b><span class="muted small">${REPORT_META[k].desc}</span></a>`).join('')}</div>
-    ${REPORTS.map(g => `<h3 class="section-title">${g.group}</h3><div class="card report-list">${g.items.map(([k, t, d]) => `<div class="report-item"><button class="star ${fav.includes(k) ? 'on' : ''}" data-fav="${k}" title="Favorit">★</button><a href="#/report/${k}">${t}</a><span class="muted small">${d}</span></div>`).join('')}</div>`).join('')}`;
+    ${REPORTS.map(g => `<h3 class="section-title">${g.group}</h3><div class="card report-list">${g === (typeof CR_GROUP !== 'undefined' && CR_GROUP) && !g.items.length ? '<div class="report-item"><a href="#/custom-reports">+ Buat laporan kustom</a><span class="muted small">Pilih sumber data, pengelompokan, ukuran, dan filter sendiri.</span></div>' : ''}${g.items.map(([k, t, d]) => `<div class="report-item"><button class="star ${fav.includes(k) ? 'on' : ''}" data-fav="${k}" title="Favorit">★</button><a href="#/report/${k}">${t}</a><span class="muted small">${d}</span></div>`).join('')}</div>`).join('')}`;
 }
 
 /* Baris laporan: {label, v:[..], kind:'section'|'item'|'sub'|'total'|'grand', indent, href} */
@@ -408,6 +409,7 @@ function buildReport(key, params) {
 
 let _lastReport = null;
 function pageReport(key, params) {
+  if (typeof syncCustomReports === 'function') syncCustomReports();
   const meta = REPORT_META[key];
   if (!meta) return `<div class="empty">Laporan tidak ditemukan. <a href="#/reports">Kembali</a></div>`;
   const rep = buildReport(key, params);
@@ -421,6 +423,7 @@ function pageReport(key, params) {
       ${rep.p === 'custom' ? (asOf ? `<input class="input" type="date" name="to" value="${params.to || todayISO()}">` : `<input class="input" type="date" name="from" value="${params.from || todayISO()}"><span>s/d</span><input class="input" type="date" name="to" value="${params.to || todayISO()}">`) : ''}
       <div class="grow"></div>
       ${['pl', 'bs'].includes(key) ? `<label class="inline-field"><span>Bandingkan</span><select class="input" name="cmp"><option value="">—</option><option value="prev" ${params.cmp === 'prev' ? 'selected' : ''}>${key === 'bs' ? 'Akhir bulan lalu' : 'Periode sebelumnya'}</option><option value="py" ${params.cmp === 'py' ? 'selected' : ''}>Tahun lalu</option></select></label>` : ''}
+      ${key.startsWith('cr_') && can('write') ? `<button class="btn" data-cr-edit-key="${key}">${icon('edit', 16)} Ubah susunan</button>` : ''}
       <button class="btn" data-rpt-csv>${icon('download', 16)} CSV</button>
       <button class="btn" data-rpt-xlsx>${icon('download', 16)} Excel</button>
       ${isRemote() && can('admin') ? `<button class="btn" data-rpt-sched="${key}">${icon('mail', 16)} Jadwalkan email</button>` : ''}

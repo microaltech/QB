@@ -80,6 +80,7 @@ async function bindAssistant(root) {
   log.onclick = e => { const b = e.target.closest('[data-ai-q]'); if (b) send(b.dataset.aiQ); };
   const clr = $('[data-ai-clear]', root); if (clr) clr.onclick = () => { AI_STATE.msgs = []; draw(); };
   draw();
+  if (AI_STATE.pending && st.enabled) { const q = AI_STATE.pending; AI_STATE.pending = null; send(q); }
 }
 
 /* ---------- Pengeluaran dari foto struk ---------- */

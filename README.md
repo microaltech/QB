@@ -109,6 +109,15 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Kas kecil & kasbon** | Kas kecil sistem imprest (plafon, isi ulang), kasbon karyawan dengan potongan cicilan otomatis dari gaji |
 | **Bank feed** | `POST /api/bank-feed/:akun` untuk agregator mutasi (API key), tanpa duplikat per `externalId` |
 | **Multi-perusahaan** | Perusahaan induk mengundang anak perusahaan; laporan konsolidasi Laba Rugi & Neraca dengan eliminasi akun antar-perusahaan |
+| **Antar-perusahaan otomatis** | Pelanggan/pemasok ditautkan ke perusahaan grup: faktur otomatis menjadi tagihan di perusahaan lawan, pembayarannya menjadi penerimaan di perusahaan asal; dieliminasi otomatis saat konsolidasi, dengan rekonsiliasi saldo antar-perusahaan |
+| **Revaluasi kurs** | Piutang & utang valas terbuka dinilai ulang dengan kurs akhir periode; jurnal laba/rugi kurs belum terealisasi dibalik otomatis hari berikutnya; laporan Eksposur Valas |
+| **Kalender pajak** | Tenggat setor & lapor PPh 21/23/4(2)/25, PPN, BPJS, SPT Tahunan, 1721-A1 (bergeser dari akhir pekan/libur), perkiraan jumlah dari buku besar, tandai selesai, ekspor .ics, pengingat email ke admin |
+| **Migrasi data** | Panduan langkah demi langkah dari Accurate, Jurnal.id, dan QuickBooks Online: pemetaan kolom & tipe akun otomatis, format tanggal/angka per aplikasi, pemeriksaan saldo hasil migrasi |
+| **Dasbor yang dapat diatur** | Pilih, urutkan, dan atur lebar kartu (per pengguna): laba rugi, faktur, tagihan, grafik, bank, beban, transaksi terbaru, anomali, tenggat pajak, pelanggan teratas, posisi kas, dan laporan kustom |
+| **Laporan kustom** | Sumber data buku besar / baris penjualan / baris pembelian; baris per akun, tipe akun, pihak, jenis transaksi, produk, proyek, lokasi, atau waktu; kolom per bulan/kuartal/tahun; ukuran jumlah, kuantitas, hitungan, debit/kredit; filter akun, jenis, teks, nilai minimum. Tersimpan di katalog laporan, dapat diekspor, dijadwalkan, dan disematkan ke dasbor |
+| **Deteksi anomali** | Kemungkinan tagihan/pengeluaran ganda, nomor dokumen ganda atau terlewat, nilai menyimpang dari riwayat pemasok, lonjakan beban per akun, pembayaran besar ke pemasok baru, penjualan di bawah HPP, tanggal di masa depan, saldo kas negatif; tandai wajar, laporan, dan "Jelaskan dengan AI" |
+| **Saran kategori AI** | Tombol *Saran AI* di Perbankan › Untuk ditinjau: asisten AI menebak akun & pihak untuk mutasi yang belum punya saran, belajar dari mutasi yang sudah dikategorikan; hasil tetap ditinjau sebelum diterima |
+| **Ringkasan bulanan pemilik** | Setiap awal bulan (tanggal dapat diatur) server mengirim ringkasan bulan lalu lewat email dan/atau WhatsApp: pendapatan, beban, laba vs bulan lalu, kas, piutang/utang, pelanggan & beban terbesar, tenggat pajak, anomali, plus paragraf analisis AI opsional |
 | **Asisten AI** | Tanya-jawab tentang pembukuan dalam bahasa sehari-hari (Claude memakai alat baca-saja: laporan, saldo akun, transaksi, piutang/utang, stok) dan *Isi dari foto struk* yang membaca struk/nota menjadi draf pengeluaran; hormati hak akses pengguna |
 | **WhatsApp** | Kirim faktur, penawaran, kuitansi, dan pengingat piutang lewat WhatsApp Business Cloud API (teks atau template), atau lewat wa.me bila belum diatur |
 | **Offline penuh** | Mode server tetap bisa dibuka tanpa koneksi dari salinan data di perangkat; perubahan masuk antrean dan dikirim otomatis saat tersambung, konflik disimpan untuk ditinjau |
@@ -185,6 +194,9 @@ Semua endpoint di bawah `/api`, JSON, memakai cookie sesi.
 | GET · POST · DELETE · GET | `/group` · `/group/invite`, `/group/join` · `/group/members/:id` · `/group/data` | admin (data hanya admin induk) |
 | GET · POST · POST | `/ai/status` · `/ai/receipt` `{ fileId }` · `/ai/ask` `{ question, history }` | semua (sesuai hak akses modul) |
 | GET · GET / PUT · POST | `/wa/status` · `/wa/settings` · `/wa/send` `{ to, text }` | semua · admin · selain hanya-lihat |
+| POST | `/ai/categorize` `{ lineIds }` (saran kategori mutasi bank) | akses ubah perbankan |
+| POST | `/owner-summary/send` `{ month: "YYYY-MM" }` · `/tax-reminders/run` | admin |
+| GET | `/group/peers` · `/interco/log` | semua · admin |
 
 Aturan yang ditegakkan server: penggajian & data karyawan hanya admin; persetujuan tagihan dan persetujuan/penolakan klaim hanya admin; klaim harus disetujui sebelum dibayar dan tidak dapat diubah setelah disetujui. API key tidak dapat mengakses pengguna, audit, cadangan, pengaturan perusahaan, atau pengaturan email.
 
@@ -200,4 +212,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **WhatsApp Cloud API**: isi *Phone number ID* dan *access token* permanen dari Meta Business di Pengaturan › Integrasi. Pesan di luar jendela 24 jam memerlukan template yang disetujui Meta; isi nama template dengan satu variabel badan `{{1}}`.
 - **Offline**: salinan data disimpan di IndexedDB perangkat dan dihapus saat keluar. Lampiran, email, AI, dan pengaturan perusahaan memerlukan koneksi.
 - **e-Bupot & 1721-A1**: format XML mengikuti struktur impor e-Bupot; periksa kembali dengan versi aplikasi DJP yang berlaku sebelum diunggah.
+- **Saran kategori AI & ringkasan bulanan** memakai server yang sama dengan Asisten AI (`ANTHROPIC_API_KEY`, batas permintaan per jam per perusahaan). Untuk saran kategori, yang dikirim ke API hanya keterangan/tanggal/jumlah mutasi yang dipilih, daftar nama akun & kontak, dan maksimal 60 contoh mutasi yang sudah dikategorikan. Untuk ringkasan, yang dikirim hanya angka ringkasan bulan itu.
+- **Deteksi anomali** memakai aturan statistik sederhana (median/simpangan baku riwayat, rata-rata 6 bulan) sehingga dapat menghasilkan temuan yang ternyata wajar; tandai "wajar" agar tidak muncul lagi.
+- **Kalender pajak** mengikuti ketentuan umum tenggat (PMK 81/2024); periksa kembali bila ada perubahan peraturan atau libur nasional tambahan (diatur di Pengaturan HR).
 - **Lot/kedaluwarsa** dialokasikan FEFO (stok keluar mengambil lot paling cepat kedaluwarsa); produksi dan biaya pendaratan memperbarui HPP rata-rata produk.

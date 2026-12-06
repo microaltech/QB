@@ -91,6 +91,9 @@ route('/attendance', p => pageAttendance(p), 'payroll');
 route('/leaves', () => pageLeaves(), 'payroll');
 route('/fx-reval', p => pageFxReval(p), 'accounting');
 route('/tax-calendar', p => pageTaxCalendar(p), 'accounting');
+route('/custom-reports', () => pageCustomReports(), 'reports');
+route('/anomalies', p => pageAnomalies(p), 'reports');
+route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 
 function buildChrome() {
