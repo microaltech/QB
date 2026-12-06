@@ -791,6 +791,157 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     return { item: x };
   });
 
+  /* ---------- Portal karyawan: tautan rahasia + PIN; slip gaji, absensi, cuti, klaim, kasbon ---------- */
+  const EP_SESS = new Map(); // sid → { token, exp }
+  const EP_FAIL = new Map(); // token → { n, first } — PIN 6 digit: maks. 5 salah per 15 menit
+  const epPins = cid => kvGet(cid, 'eportal_pins') || {};
+  on('POST', '/api/eportal', true, ({ user, body }) => {
+    needRole(user, 'admin'); notApi(user);
+    const cid = user.company_id, eid = String(body.employeeId || '');
+    const emp = getRec(cid, 'employees', eid); if (!emp) throw new HttpError(404, 'Karyawan tidak ditemukan');
+    if (body.rotate) { db.prepare("DELETE FROM share_links WHERE company_id = ? AND coll = 'eportal' AND rec_id = ?").run(cid, eid); for (const [k, v] of EP_SESS) if (v.eid === eid) EP_SESS.delete(k); }
+    const pins = epPins(cid);
+    if (body.pin != null) {
+      if (!/^\d{6}$/.test(String(body.pin))) throw bad('PIN harus 6 digit angka');
+      pins[eid] = A.hashPassword(String(body.pin)); kvSet(cid, 'eportal_pins', pins);
+      for (const [k, v] of EP_SESS) if (v.eid === eid) EP_SESS.delete(k);
+      audit(user, 'portal', 'employees', eid, `Mengatur PIN portal karyawan ${emp.name}`);
+    }
+    const token = shareToken(user, 'eportal', eid);
+    const row = db.prepare('SELECT views, last_view FROM share_links WHERE token = ?').get(token);
+    return { url: '/eportal/' + token, pinSet: !!pins[eid], views: row.views || 0, lastView: row.last_view || null };
+  });
+  function eportalLink(token) {
+    const link = /^[\w-]{10,64}$/.test(token) ? db.prepare("SELECT * FROM share_links WHERE token = ? AND coll = 'eportal'").get(token) : null;
+    const emp = link && getRec(link.company_id, 'employees', link.rec_id);
+    return emp && emp.active !== false ? { cid: link.company_id, emp } : null;
+  }
+  const JKT = { timeZone: process.env.TZ_COMPANY || 'Asia/Jakarta' };
+  const localNow = () => { const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { ...JKT, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(x => [x.type, x.value])); return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour}:${p.minute}` }; };
+  const hrCfg = cid => ({ annualLeave: 12, workDays: [1, 2, 3, 4, 5], holidays: [], ...(settingsOf(cid).hr || {}) });
+  function workDaysBetween(cid, from, to) {
+    const h = hrCfg(cid), hol = new Set(h.holidays || []); let n = 0;
+    for (let d = new Date(from + 'T00:00:00Z'); d <= new Date(to + 'T00:00:00Z') && n < 400; d.setUTCDate(d.getUTCDate() + 1)) { const iso = d.toISOString().slice(0, 10); if (h.workDays.includes(d.getUTCDay()) && !hol.has(iso)) n++; }
+    return n;
+  }
+  function leaveUsed(cid, eid, year) { return listRecs(cid, 'leaves').filter(l => l.employeeId === eid && l.type === 'annual' && l.status === 'approved' && String(l.from).startsWith(year)).reduce((a, l) => a + (+l.days || 0), 0); }
+  const epSid = (req, token) => { const sid = A.parseCookies(req.headers.cookie).ep; const s = sid && EP_SESS.get(sid); return s && s.token === token && s.exp > Date.now() ? sid : null; };
+  const epRedirect = (res, token, q = '') => { res.writeHead(303, { Location: `/eportal/${encodeURIComponent(token)}${q}`, 'Cache-Control': 'no-store' }); res.end(); };
+  const epSys = (cid) => ({ id: null, company_id: cid, name: 'Portal karyawan', role: 'admin' });
+  const PERIOD_ID = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  function eportalView(req, res, token, extra = {}) {
+    const p = eportalLink(token);
+    if (!p) return htmlOut(res, 404, R.simplePage('Portal tidak ditemukan', 'Tautan ini tidak berlaku lagi. Hubungi HR untuk tautan baru.'));
+    const { cid, emp } = p, co = { ...settingsOf(cid), name: getCompany(cid).name };
+    if (!epSid(req, token)) return htmlOut(res, extra.status || 200, R.employeeLoginPage({ co, emp, token, err: extra.err || (epPins(cid)[emp.id] ? '' : 'PIN belum diatur. Hubungi HR.') }));
+    const url = new URL(req.url, 'http://x'), tab = ['home', 'slip', 'leave', 'claim', 'loan'].includes(url.searchParams.get('tab')) ? url.searchParams.get('tab') : (extra.tab || 'home');
+    const now_ = localNow(), year = now_.date.slice(0, 4), h = hrCfg(cid);
+    const att = listRecs(cid, 'attendance').filter(a => a.employeeId === emp.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const AST = { present: 'Hadir', absent: 'Tidak hadir', sick: 'Sakit', leave: 'Cuti', permit: 'Izin', holiday: 'Libur' };
+    const used = leaveUsed(cid, emp.id, year), quota = +emp.leaveQuota || h.annualLeave;
+    const loansReq = (kvGet(cid, 'loan_requests') || []).filter(x => x.employeeId === emp.id);
+    const loans = listRecs(cid, 'employeeLoans').filter(l => l.employeeId === emp.id);
+    const deducted = listRecs(cid, 'payruns').flatMap(r => r.lines || []).filter(x => x.employeeId === emp.id).reduce((a, x) => a + (+x.loan || 0), 0);
+    const loanLeft = Math.max(0, loans.reduce((a, l) => a + (+l.amount || 0) - (l.repayments || []).reduce((s, x) => s + (+x.amount || 0), 0), 0) - deducted);
+    const slips = listRecs(cid, 'payruns').filter(r => (r.lines || []).some(l => l.employeeId === emp.id)).sort((a, b) => String(b.period).localeCompare(String(a.period))).slice(0, 24)
+      .map(r => ({ id: r.id, date: r.date, label: `${PERIOD_ID[+String(r.period).slice(5, 7) - 1]} ${String(r.period).slice(0, 4)}`, net: r.lines.find(l => l.employeeId === emp.id).net }));
+    const accounts = listRecs(cid, 'accounts').filter(a => ['expense', 'oe'].includes(a.type) && a.active !== false && !a.sys).map(a => ({ id: a.id, name: a.name })).sort((a, b) => a.name.localeCompare(b.name));
+    const claims = listRecs(cid, 'expenseClaims').filter(c => c.employeeId === emp.id).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 30).map(c => ({ number: c.number, date: c.date, desc: (c.lines || []).map(l => l.desc).filter(Boolean).join(', ') || c.memo || '', amount: (c.lines || []).reduce((a, l) => a + (+l.amount || 0), 0), status: c.status || 'draft', rejectReason: c.rejectReason }));
+    const msg = { in: 'Absen masuk tercatat.', out: 'Absen pulang tercatat.', leave: 'Pengajuan cuti terkirim ke HR.', claim: 'Klaim terkirim untuk disetujui.', loan: 'Pengajuan kasbon terkirim ke HR.' }[url.searchParams.get('ok')] || '';
+    htmlOut(res, extra.status || 200, R.employeePortalPage({ co, emp, token, tab, msg, err: extra.err || '', date: now_.date, year, today: att.find(a => a.date === now_.date) || {},
+      recent: att.slice(0, 7).map(a => ({ ...a, statusLabel: AST[a.status] || a.status || '' })), monthPresent: att.filter(a => String(a.date).startsWith(now_.date.slice(0, 7)) && (a.status || 'present') === 'present').length,
+      leaveQuota: quota, leaveUsed: used, leaveLeft: quota - used, leaves: listRecs(cid, 'leaves').filter(l => l.employeeId === emp.id).sort((a, b) => String(b.from).localeCompare(String(a.from))).slice(0, 30),
+      slips, accounts, claims, loanLeft, loans: [...loansReq.filter(x => x.status !== 'processed'), ...loans.map(l => ({ date: l.date, memo: l.memo, amount: l.amount, status: 'done' }))].sort((a, b) => String(b.date).localeCompare(String(a.date))) }));
+  }
+  async function eportalPost(req, res, token, action) {
+    const p = eportalLink(token);
+    if (!p) { req.resume(); return htmlOut(res, 404, R.simplePage('Portal tidak ditemukan', 'Tautan ini tidak berlaku lagi.')); }
+    const { cid, emp } = p;
+    const chunks = []; let size = 0, big = false;
+    for await (const c of req) { size += c.length; if (size > MAX_FILE + 64 * 1024) { big = true; break; } chunks.push(c); }
+    const raw = Buffer.concat(chunks);
+    const isMp = /multipart\/form-data/i.test(req.headers['content-type'] || '');
+    const mp = isMp ? parseMultipart(raw, req.headers['content-type']) : null;
+    const f = isMp ? (mp?.fields || {}) : Object.fromEntries(new URLSearchParams(raw.toString('utf8')));
+    const fail = (err, tab) => eportalView(req, res, token, { err, tab, status: 400 });
+    if (action === 'login') {
+      const fl = EP_FAIL.get(token);
+      if (fl && Date.now() - fl.first < 15 * 60000 && fl.n >= 5) return eportalView(req, res, token, { err: 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.', status: 429 });
+      const hash = epPins(cid)[emp.id];
+      if (!hash || !A.verifyPassword(String(f.pin || ''), hash)) {
+        if (!fl || Date.now() - fl.first >= 15 * 60000) EP_FAIL.set(token, { n: 1, first: Date.now() }); else fl.n++;
+        return eportalView(req, res, token, { err: 'PIN salah.', status: 401 });
+      }
+      EP_FAIL.delete(token);
+      const sid = crypto.randomBytes(24).toString('base64url');
+      for (const [k, v] of EP_SESS) if (v.exp < Date.now()) EP_SESS.delete(k);
+      EP_SESS.set(sid, { token, eid: emp.id, exp: Date.now() + 8 * 3600e3 });
+      res.setHeader('Set-Cookie', `ep=${sid}; Path=/eportal/; HttpOnly; SameSite=Strict; Max-Age=28800${cookieSecure ? '; Secure' : ''}`);
+      return epRedirect(res, token);
+    }
+    const sid = epSid(req, token);
+    if (!sid) return eportalView(req, res, token, { err: 'Sesi berakhir, masuk lagi.', status: 401 });
+    if (action === 'logout') { EP_SESS.delete(sid); res.setHeader('Set-Cookie', `ep=; Path=/eportal/; HttpOnly; SameSite=Strict; Max-Age=0`); return epRedirect(res, token); }
+    if (big) return fail('Ukuran file melebihi 10 MB.');
+    const sys = epSys(cid), ctx = { closeOk: true }, nowL = localNow();
+    const put = (coll, rec) => { const cur = db.prepare('SELECT rev FROM records WHERE company_id = ? AND coll = ? AND id = ?').get(cid, coll, rec.id); tx(db, () => writeRecord(sys, coll, rec.id, rec, cur ? cur.rev : 0, ctx)); setImmediate(() => fireHooks(cid, ctx.changes)); };
+    if (action === 'clock') {
+      const id = `att-${emp.id}-${nowL.date}`, cur = getRec(cid, 'attendance', id) || { id, employeeId: emp.id, date: nowL.date, status: 'present', source: 'portal' };
+      if (f.kind === 'in' && !cur.in) cur.in = nowL.time; else if (f.kind === 'out' && cur.in && !cur.out) cur.out = nowL.time; else return epRedirect(res, token);
+      put('attendance', cur);
+      return epRedirect(res, token, '?ok=' + (f.kind === 'in' ? 'in' : 'out'));
+    }
+    if (action === 'leave') {
+      const type = R.LEAVE_TYPES[f.type] ? f.type : 'annual', from = String(f.from || ''), to = String(f.to || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return fail('Tanggal cuti tidak valid.', 'leave');
+      const days = workDaysBetween(cid, from, to);
+      if (!days) return fail('Rentang tanggal tidak berisi hari kerja.', 'leave');
+      const h = hrCfg(cid), quota = +emp.leaveQuota || h.annualLeave;
+      if (type === 'annual' && leaveUsed(cid, emp.id, from.slice(0, 4)) + days > quota) return fail(`Sisa cuti tahunan tidak cukup (${quota - leaveUsed(cid, emp.id, from.slice(0, 4))} hari).`, 'leave');
+      if (listRecs(cid, 'leaves').some(l => l.employeeId === emp.id && l.status !== 'rejected' && l.from <= to && l.to >= from)) return fail('Sudah ada pengajuan pada tanggal tersebut.', 'leave');
+      put('leaves', { id: A.newId(), employeeId: emp.id, type, from, to, days, reason: String(f.reason || '').slice(0, 500), status: 'pending', requestedAt: now(), via: 'portal' });
+      return epRedirect(res, token, '?tab=leave&ok=leave');
+    }
+    if (action === 'claim') {
+      const amount = Math.round(+f.amount), date = String(f.date || ''), acct = String(f.acct || '');
+      if (!(amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !String(f.desc || '').trim()) return fail('Lengkapi tanggal, jumlah, dan keterangan.', 'claim');
+      const acc = getRec(cid, 'accounts', acct); if (!acc || !['expense', 'oe'].includes(acc.type)) return fail('Pilih kategori biaya.', 'claim');
+      if (!mp?.file || !VP_MIME.test(mp.file.mime)) return fail('Lampirkan bukti berformat PDF, JPG, PNG, atau WEBP.', 'claim');
+      const fid = A.newId(), fname = mp.file.name.replace(/[\r\n"\\/]/g, '_').slice(0, 200);
+      db.prepare('INSERT INTO files (id, company_id, name, mime, size, data, created_at, created_by) VALUES (?,?,?,?,?,?,?,?)').run(fid, cid, fname, mp.file.mime, mp.file.data.length, mp.file.data, now(), null);
+      const n = listRecs(cid, 'expenseClaims').length + 1;
+      put('expenseClaims', { id: A.newId(), number: 'KB-P' + String(n).padStart(4, '0') + crypto.randomBytes(2).toString('hex'), date, employeeId: emp.id, status: 'submitted', lines: [{ acct, desc: String(f.desc).slice(0, 200), amount }], memo: 'Diajukan lewat portal karyawan', attachments: [{ id: fid, name: fname, size: mp.file.data.length, mime: mp.file.mime }], created: now() });
+      return epRedirect(res, token, '?tab=claim&ok=claim');
+    }
+    if (action === 'loan') {
+      const amount = Math.round(+f.amount), inst = Math.max(0, Math.round(+f.installment || 0));
+      if (!(amount > 0) || !String(f.memo || '').trim()) return fail('Isi jumlah dan keperluan kasbon.', 'loan');
+      const list = kvGet(cid, 'loan_requests') || [];
+      if (list.filter(x => x.employeeId === emp.id && x.status === 'new').length >= 3) return fail('Masih ada pengajuan kasbon yang menunggu.', 'loan');
+      list.push({ id: A.newId(), employeeId: emp.id, date: nowL.date, amount, installment: inst, memo: String(f.memo).slice(0, 200), status: 'new', at: now() });
+      kvSet(cid, 'loan_requests', list.slice(-500));
+      return epRedirect(res, token, '?tab=loan&ok=loan');
+    }
+    return htmlOut(res, 404, R.simplePage('Tidak ditemukan', 'Halaman tidak ada.'));
+  }
+  function eportalSlip(req, res, token, runId) {
+    const p = eportalLink(token);
+    if (!p || !epSid(req, token)) return epRedirect(res, token);
+    const run = getRec(p.cid, 'payruns', runId), L = run && (run.lines || []).find(l => l.employeeId === p.emp.id);
+    if (!L) return htmlOut(res, 404, R.simplePage('Slip tidak ditemukan', 'Slip gaji ini tidak tersedia.'));
+    htmlOut(res, 200, R.payslipPage({ co: { ...settingsOf(p.cid), name: getCompany(p.cid).name }, emp: p.emp, run, L, token, periodLabel: `${PERIOD_ID[+String(run.period).slice(5, 7) - 1]} ${String(run.period).slice(0, 4)}` }));
+  }
+  on('GET', '/api/loan-requests', true, ({ user }) => { needRole(user, 'admin'); return { requests: (kvGet(user.company_id, 'loan_requests') || []).slice().reverse() }; });
+  on('PUT', '/api/loan-requests/:id', true, ({ user, params, body }) => {
+    needRole(user, 'admin'); notApi(user);
+    const list = kvGet(user.company_id, 'loan_requests') || [], x = list.find(i => i.id === params.id);
+    if (!x) throw new HttpError(404, 'Pengajuan tidak ditemukan');
+    if (!['processed', 'rejected'].includes(body.status)) throw bad('Status tidak valid');
+    Object.assign(x, { status: body.status, loanId: String(body.loanId || '').slice(0, 40), reason: String(body.reason || '').slice(0, 200), by: user.name });
+    kvSet(user.company_id, 'loan_requests', list);
+    return { request: x };
+  });
+
   /* ---------- Email ---------- */
   const SMTP_FIELDS = ['host', 'port', 'secure', 'user', 'fromName', 'fromEmail', 'replyTo', 'autoRemind', 'remindDays'];
   on('GET', '/api/email/settings', true, ({ user }) => {
@@ -1486,6 +1637,15 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const pa = url.pathname.match(/^\/portal\/([^/]+)\/estimates\/([^/]+)\/accept$/);
     if (pa && req.method === 'POST') {
       try { return await portalAccept(req, res, decodeURIComponent(pa[1]), decodeURIComponent(pa[2])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
+    }
+    const ep = url.pathname.match(/^\/eportal\/([^/]+)(?:\/(login|logout|clock|leave|claim|loan|slip\/[^/]+))?$/);
+    if (ep) {
+      const tok = decodeURIComponent(ep[1]), act = ep[2] || '';
+      try {
+        if (!act && (req.method === 'GET' || req.method === 'HEAD')) return eportalView(req, res, tok);
+        if (act.startsWith('slip/') && req.method === 'GET') return eportalSlip(req, res, tok, decodeURIComponent(act.slice(5)));
+        if (act && !act.startsWith('slip/') && req.method === 'POST') return await eportalPost(req, res, tok, act);
+      } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
     }
     const vp = url.pathname.match(/^\/vportal\/([^/]+)$/);
     if (vp && (req.method === 'GET' || req.method === 'HEAD')) {

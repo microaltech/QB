@@ -22,7 +22,7 @@
     bills: 'purchases', billPayments: 'purchases', vendorCredits: 'purchases', purchaseOrders: 'purchases', expenses: 'purchases', vendors: 'purchases',
     expenseClaims: 'purchases', goodsReceipts: 'purchases',
     items: 'inventory', stockTransfers: 'inventory', stockAdjustments: 'inventory', warehouses: 'inventory', productions: 'inventory', landedCosts: 'inventory',
-    payruns: 'payroll', employees: 'payroll', employeeLoans: 'payroll',
+    payruns: 'payroll', employees: 'payroll', employeeLoans: 'payroll', attendance: 'payroll', leaves: 'payroll',
     deposits: 'banking', transfers: 'banking', reconciliations: 'banking', bankLines: 'banking', bankRules: 'banking',
     accounts: 'accounting', journals: 'accounting', recurring: 'accounting', budgets: 'accounting', assets: 'accounting', classes: 'accounting',
   };

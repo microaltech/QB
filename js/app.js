@@ -86,6 +86,8 @@ route('/consignment', () => pageConsignment(), 'inventory');
 route('/approvals', () => pageApprovals(), 'expenses');
 route('/bulk-pay', p => { afterRender(bindBulkPay); return pageBulkPay(p); }, 'expenses');
 route('/vendor-inbox', () => pageVendorInbox(), 'expenses');
+route('/attendance', p => pageAttendance(p), 'payroll');
+route('/leaves', () => pageLeaves(), 'payroll');
 
 
 function buildChrome() {
