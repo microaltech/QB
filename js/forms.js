@@ -1054,6 +1054,7 @@ function printDocHTML(type, d) {
     ${isDN ? '' : `<div class="pd-totals"><table>${totalsHTML}</table></div>`}
     ${d.note || (isPO && d.memo) ? `<div class="pd-note pre">${esc(d.note || d.memo)}</div>` : ''}
     ${type === 'invoice' && co.payInstructions ? `<div class="pd-note pre"><b>${dl('Cara pembayaran')}</b>\n${esc(co.payInstructions)}</div>` : ''}
+    ${typeof esignPrintBlock === 'function' ? esignPrintBlock(type, d) : ''}
     ${isDN ? `<div class="pd-signs"><div>${dl('Penerima')}<br><br><br>(________________)</div><div>${dl('Pengirim / sopir')}<br><br><br>(________________)</div><div>${dl('Hormat kami')}<br><br><br>(${esc(tpl.signerName || '________________')})</div></div>` : pdSign(co, dl('Hormat kami,'))}${tpl.footer ? `<div class="pd-foot">${esc(tpl.footer)}</div>` : ''}
   </div>`;
 }

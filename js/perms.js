@@ -18,7 +18,7 @@
   /* Koleksi data → modul pemiliknya */
   const COLL_MODULE = {
     invoices: 'sales', salesReceipts: 'sales', payments: 'sales', creditMemos: 'sales', estimates: 'sales', salesOrders: 'sales', deliveries: 'sales',
-    customers: 'sales', timeEntries: 'sales', priceLists: 'sales', promos: 'sales', contracts: 'sales', subscriptions: 'sales', vouchers: 'sales', shifts: 'pos',
+    customers: 'sales', timeEntries: 'sales', priceLists: 'sales', promos: 'sales', contracts: 'sales', subscriptions: 'sales', vouchers: 'sales', opportunities: 'sales', workOrders: 'sales', shifts: 'pos',
     bills: 'purchases', billPayments: 'purchases', vendorCredits: 'purchases', purchaseOrders: 'purchases', expenses: 'purchases', vendors: 'purchases',
     expenseClaims: 'purchases', goodsReceipts: 'purchases', requisitions: 'purchases',
     items: 'inventory', stockTransfers: 'inventory', stockAdjustments: 'inventory', warehouses: 'inventory', productions: 'inventory', landedCosts: 'inventory',

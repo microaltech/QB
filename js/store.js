@@ -48,6 +48,7 @@ const TXN_TYPES = {
   goodsReceipt: { label: 'Penerimaan Barang', prefix: 'PB-' },
   requisition: { label: 'Permintaan Pembelian', prefix: 'PR-' },
   shift: { label: 'Shift Kasir', prefix: 'SH-' },
+  workOrder: { label: 'Perintah Kerja Servis', prefix: 'WO-' },
   production: { label: 'Produksi', prefix: 'PRD-' },
   landedCost: { label: 'Biaya Pendaratan', prefix: 'LC-' },
   employeeLoan: { label: 'Kasbon Karyawan', prefix: 'KSB-' },
@@ -57,13 +58,13 @@ const COLLECTION = {
   bill: 'bills', billPayment: 'billPayments', vendorCredit: 'vendorCredits', purchaseOrder: 'purchaseOrders',
   expense: 'expenses', deposit: 'deposits', transfer: 'transfers', journal: 'journals',
   salesOrder: 'salesOrders', delivery: 'deliveries', stockTransfer: 'stockTransfers', stockAdjustment: 'stockAdjustments', payrun: 'payruns', expenseClaim: 'expenseClaims',
-  goodsReceipt: 'goodsReceipts', requisition: 'requisitions', shift: 'shifts', production: 'productions', landedCost: 'landedCosts', employeeLoan: 'employeeLoans'
+  goodsReceipt: 'goodsReceipts', requisition: 'requisitions', shift: 'shifts', workOrder: 'workOrders', production: 'productions', landedCost: 'landedCosts', employeeLoan: 'employeeLoans'
 };
 /* Titik ekstensi modul tambahan: posting buku besar, mutasi stok, daftar transaksi */
 const LEDGER_EXT = [], STOCK_EXT = [], TXN_EXT = [];
 /* Dokumen yang tidak memengaruhi buku besar */
 const NON_POSTING = new Set(['estimate', 'purchaseOrder', 'salesOrder', 'delivery', 'stockTransfer']);
-const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries', 'priceLists', 'promos', 'contracts', 'subscriptions', 'attendance', 'leaves', 'amortizations', 'requisitions', 'shifts', 'vouchers'];
+const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries', 'priceLists', 'promos', 'contracts', 'subscriptions', 'attendance', 'leaves', 'amortizations', 'requisitions', 'shifts', 'vouchers', 'opportunities'];
 const PAY_METHODS = ['Transfer Bank', 'Tunai', 'Kartu Kredit', 'Kartu Debit', 'Cek / Giro', 'QRIS', 'E-Wallet'];
 /* Pajak penghasilan yang dipotong (withholding) */
 const PPH_TYPES = {
