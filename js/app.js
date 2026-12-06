@@ -21,7 +21,7 @@ const NEW_MENU = [
   ['Pelanggan', [['invoice', 'Faktur'], ['payment', 'Terima pembayaran'], ['estimate', 'Penawaran'], ['salesReceipt', 'Kuitansi penjualan'], ['creditMemo', 'Nota kredit'], ['salesOrder', 'Pesanan penjualan'], ['delivery', 'Surat jalan'], ['customer', 'Pelanggan baru']]],
   ['Pemasok', [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['purchaseOrder', 'Pesanan pembelian'], ['vendorCredit', 'Kredit pemasok'], ['goodsReceipt', 'Penerimaan barang'], ['expenseClaim', 'Klaim biaya karyawan'], ['vendor', 'Pemasok baru']]],
   ['Lainnya', [['deposit', 'Setoran bank'], ['transfer', 'Transfer'], ['journal', 'Jurnal umum'], ['recurring', 'Transaksi berulang'], ['asset', 'Aset tetap'], ['item', 'Produk/layanan']]],
-  ['Persediaan & gaji', [['stockTransfer', 'Transfer stok'], ['stockAdjustment', 'Stok opname'], ['production', 'Produksi'], ['landedCost', 'Biaya pendaratan'], ['payrun', 'Proses gaji'], ['timeEntry', 'Catat waktu kerja'], ['employee', 'Karyawan baru']]],
+  ['Persediaan & gaji', [['stockTransfer', 'Transfer stok'], ['stockAdjustment', 'Stok opname'], ['production', 'Produksi'], ['landedCost', 'Biaya pendaratan'], ['payrun', 'Proses gaji'], ['employeeLoan', 'Kasbon karyawan'], ['timeEntry', 'Catat waktu kerja'], ['employee', 'Karyawan baru']]],
 ];
 
 route('/dashboard', p => pageDashboard(p), 'dashboard');
@@ -74,6 +74,9 @@ route('/price-lists', () => pagePriceLists(), 'sales');
 route('/receipts', p => pageReceipts(p), 'expenses');
 route('/production', () => pageProduction(), 'inventory');
 route('/landed-costs', () => pageLandedCosts(), 'inventory');
+route('/petty-cash', () => pagePettyCash(), 'banking');
+route('/loans', () => pageLoans(), 'payroll');
+route('/group', () => pageGroup(), 'settings');
 
 
 function buildChrome() {
