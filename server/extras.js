@@ -81,7 +81,7 @@ function toCSV(rows) {
 }
 const flat = d => Object.fromEntries(Object.entries(d).filter(([, v]) => v == null || typeof v !== 'object'));
 
-const TOPICS = ['approvals', 'payments', 'inbox', 'system'];
+const TOPICS = ['approvals', 'payments', 'inbox', 'automation', 'system'];
 const FEED_COLLS = ['accounts', 'customers', 'vendors', 'items', 'invoices', 'salesReceipts', 'payments', 'creditMemos', 'estimates', 'bills', 'billPayments', 'vendorCredits', 'purchaseOrders', 'expenses', 'deposits', 'transfers', 'journals', 'salesOrders', 'classes', 'warehouses', 'budgets', 'assets'];
 
 function init(X) {
