@@ -75,6 +75,8 @@ function suggestFor(line, taken) {
   if (r) return { cands, decision: 'cat:' + r.category, payee: r.payee || '', why: `Aturan: ${r.contains}` };
   const l = learnedCategory(line);
   if (l) return { cands, decision: 'cat:' + l.acct, payee: l.payee, why: 'Dari riwayat' };
+  const ai = typeof AI_BANK_SUGG !== 'undefined' && AI_BANK_SUGG[line.id];
+  if (ai && getAcct(ai.acct)) return { cands, decision: 'cat:' + ai.acct, payee: ai.payee || '', why: `AI ${Math.round((ai.confidence || 0) * 100)}%`, tip: ai.reason || '' };
   return { cands, decision: '', payee: '', why: '' };
 }
 function reviewTab(a, list, params) {
@@ -91,14 +93,14 @@ function reviewTab(a, list, params) {
   return `<div class="filters" data-filters>
       <select class="input" name="dir"><option value="">Semua</option><option value="in" ${dir === 'in' ? 'selected' : ''}>Uang ${inLabel(a).toLowerCase()}</option><option value="out" ${dir === 'out' ? 'selected' : ''}>Uang ${outLabel(a).toLowerCase()}</option></select>
       <input class="input search" name="q" placeholder="Cari keterangan atau jumlah" value="${esc(params.q || '')}">
-      ${w ? `<div class="grow"></div><button class="btn" data-bulk-exclude>Abaikan yang dipilih</button><button class="btn primary" data-bulk-accept>Terima yang dipilih</button>` : ''}
+      ${w ? `<div class="grow"></div>${isRemote() && rows.some(x => !x.s.decision) ? `<button class="btn" data-bank-ai="${a.id}" title="Minta asisten AI menebak kategori mutasi yang belum punya saran">${icon('spark', 16)} Saran AI</button>` : ''}<button class="btn" data-bulk-exclude>Abaikan yang dipilih</button><button class="btn primary" data-bulk-accept>Terima yang dipilih</button>` : ''}
     </div>
     ${list.length ? `<div class="table-wrap"><table class="table review" data-review>
       <thead><tr>${w ? '<th style="width:34px"><input type="checkbox" data-check-all></th>' : ''}<th>Tanggal</th><th>Keterangan bank</th><th class="num">${outLabel(a)}</th><th class="num">${inLabel(a)}</th><th style="width:30%">Kategori atau kecocokan</th><th style="width:16%">Penerima</th>${w ? '<th class="right">Tindakan</th>' : ''}</tr></thead>
       <tbody>${rows.map(({ l, s }) => `<tr data-bl="${l.id}">
         ${w ? '<td><input type="checkbox" data-pick></td>' : ''}
         <td class="nowrap">${fmtDate(l.date)}</td>
-        <td><div class="bl-desc">${esc(l.desc)}</div>${l.ref ? `<div class="muted small">Ref ${esc(l.ref)}</div>` : ''}${s.why ? `<span class="pill ${s.why === 'Cocok' ? 'st-paid' : 'st-open'}">${esc(s.why)}</span>` : ''}</td>
+        <td><div class="bl-desc">${esc(l.desc)}</div>${l.ref ? `<div class="muted small">Ref ${esc(l.ref)}</div>` : ''}${s.why ? `<span class="pill ${s.why === 'Cocok' ? 'st-paid' : s.why.startsWith('AI') ? 'st-partial' : 'st-open'}" ${s.tip ? `title="${esc(s.tip)}"` : ''}>${esc(s.why)}</span>${s.tip ? `<div class="muted small">${esc(s.tip)}</div>` : ''}` : ''}</td>
         <td class="num">${l.amount < 0 ? money(-l.amount) : ''}</td>
         <td class="num pos">${l.amount > 0 ? money(l.amount) : ''}</td>
         <td><select class="input" name="decision" ${w ? '' : 'disabled'}>${decisionOptions(l, s.cands, s.decision)}</select></td>

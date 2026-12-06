@@ -587,3 +587,20 @@ code { font-size: 12px; }
 .lang-switch { display: flex; gap: 4px; padding: 0 16px 6px; margin-top: auto; }
 .lang-switch button { background: transparent; border: 1px solid rgba(255,255,255,.25); color: rgba(255,255,255,.75); border-radius: 6px; padding: 2px 8px; font-size: 11.5px; cursor: pointer; }
 html[lang=id] .lang-switch [data-set-lang=id], html[lang=en] .lang-switch [data-set-lang=en] { background: rgba(255,255,255,.15); color: #fff; }
+
+/* ---------- Wawasan: widget dasbor, laporan kustom, ringkasan ---------- */
+.dash-list { list-style: none; margin: 0; padding: 0; }
+.dash-list li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--border-soft); }
+.dash-list li:last-child { border-bottom: 0; }
+.dash-list li > .pill { flex: none; min-width: 62px; text-align: center; }
+.dash-list li > span:last-child { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dash-list small { color: var(--muted); font-size: 12px; }
+.dash-cfg { list-style: none; margin: 0; padding: 0; }
+.dash-cfg li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border-soft); }
+.dash-cfg li .grow, .modal-foot .grow { flex: 1; }
+.cr-types { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 12px; }
+.cr-preview { max-height: 360px; overflow: auto; padding: 0; }
+.cr-preview table { width: 100%; }
+.os-text { white-space: pre-wrap; font-family: inherit; background: var(--bg); padding: 12px; border-radius: var(--radius); }
+.cr-g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 860px) { .cr-g4 { grid-template-columns: 1fr 1fr; } }

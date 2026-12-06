@@ -41,7 +41,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   const purgeTimer = setInterval(() => A.purgeExpired(db), 3600000);
   purgeTimer.unref();
   /* Tugas latar per jam: cadangan otomatis harian + pengingat faktur otomatis */
-  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runDunning().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); runTaxReminders().catch(e => console.error(e)); }, 3600000) : null;
+  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runDunning().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); runTaxReminders().catch(e => console.error(e)); runOwnerSummaries().catch(e => console.error(e)); }, 3600000) : null;
   if (hourly) hourly.unref();
   const bootTimer = timers ? setTimeout(() => { try { autoSnapshots(); } catch (e) { console.error(e); } }, 5000) : null;
   if (bootTimer) bootTimer.unref();
@@ -1459,6 +1459,36 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     try { return await AI.ask({ question: body.question, history: body.history, run, companyName: getCompany(user.company_id).name, today: today() }); } catch (e) { aiFail(e); }
   });
 
+  on('POST', '/api/ai/categorize', true, async ({ user, body }) => {
+    notApi(user);
+    if (!P.canWrite(user, 'bankLines')) throw new HttpError(403, 'Anda tidak memiliki akses untuk mengkategorikan mutasi bank');
+    const ids = new Set((Array.isArray(body.lineIds) ? body.lineIds : []).slice(0, 50).map(String));
+    const data = aiData(user);
+    const lines = data.bankLines.filter(l => ids.has(l.id) && l.status === 'review');
+    if (!lines.length) return { results: [] };
+    aiLimit(user.company_id);
+    const own = new Set(lines.map(l => l.acct));
+    const TL = { bank: 'Bank & Kas', oca: 'Aset Lancar Lainnya', inventory: 'Persediaan', fa: 'Aset Tetap', oa: 'Aset Lainnya', cc: 'Kartu Kredit', ocl: 'Liabilitas Lancar Lainnya', ltl: 'Liabilitas Jangka Panjang', equity: 'Ekuitas', income: 'Pendapatan', oi: 'Pendapatan Lain-lain', cogs: 'Harga Pokok Penjualan', expense: 'Beban', oe: 'Beban Lain-lain' };
+    const accounts = data.accounts.filter(a => a.active !== false && TL[a.type] && !own.has(a.id)).map(a => ({ id: a.id, name: a.name, typeLabel: TL[a.type] }));
+    const payees = [...data.vendors.filter(v => v.active !== false).map(v => ({ kind: 'vendor', id: v.id, name: v.name })), ...data.customers.filter(c => c.active !== false).map(c => ({ kind: 'customer', id: c.id, name: c.name }))].slice(0, 400);
+    const aName = id => (data.accounts.find(a => a.id === id) || {}).name || '';
+    const pName = v => { const [k, id] = String(v || '').split(':'); return ((k === 'vendor' ? data.vendors : k === 'customer' ? data.customers : []).find(x => x.id === id) || {}).name || ''; };
+    const examples = data.bankLines.filter(l => l.status === 'added' && l.category && aName(l.category)).sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 60)
+      .map(l => ({ desc: String(l.desc || '').slice(0, 120), amount: +l.amount || 0, account: aName(l.category), payee: pName(l.payee) }));
+    let res;
+    try { res = await AI.categorizeBank({ lines: lines.map(l => ({ id: l.id, date: l.date, amount: +l.amount || 0, desc: String(l.desc || '').slice(0, 200) })), accounts, payees, examples, companyName: getCompany(user.company_id).name }); } catch (e) { aiFail(e); }
+    const norm = s => String(s || '').trim().toLowerCase();
+    const results = [];
+    for (const r of res) {
+      if (!ids.has(String(r.id))) continue;
+      const a = accounts.find(x => norm(x.name) === norm(r.account));
+      const p = payees.find(x => norm(x.name) === norm(r.payee));
+      const conf = Math.max(0, Math.min(1, +r.confidence || 0));
+      results.push({ id: String(r.id), acct: a && conf >= 0.3 ? a.id : '', payee: p ? p.kind + ':' + p.id : '', confidence: conf, reason: String(r.reason || '').slice(0, 160) });
+    }
+    return { results };
+  });
+
   /* ---------- WhatsApp Business (Cloud API) ---------- */
   const WA_BASE = process.env.WA_API_BASE || 'https://graph.facebook.com/v21.0';
   const waCfg = cid => kvGet(cid, 'whatsapp') || null;
@@ -1660,6 +1690,55 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   }
   on('POST', '/api/tax-reminders/run', true, async ({ user }) => { needRole(user, 'admin'); notApi(user); return runTaxReminders(new Date(), user.company_id); });
 
+  /* ---------- Ringkasan bulanan untuk pemilik (email & WhatsApp) ---------- */
+  const OS_DEF = { enabled: false, day: 1, emails: [], admins: true, wa: [], ai: false };
+  async function sendOwnerSummaryFor(cid, month, userName = 'Otomatis') {
+    const c = getCompany(cid), set = JSON.parse(c.settings || '{}'), cfg = { ...OS_DEF, ...(set.ownerSummary || {}) };
+    const data = exportData(cid);
+    let narrative = '';
+    if (cfg.ai && AI.enabled()) {
+      try { narrative = await AI.narrateSummary({ summary: RV.runExpr(data, 'ownerSummary(a.month)', { month }), companyName: c.name }); } catch (e) { console.error('ringkasan AI:', e.message); }
+    }
+    const pack = RV.runExpr(data, 'ownerSummaryPack(a.month, a.narrative)', { month, narrative });
+    const emails = [...new Set([...(cfg.emails || []), ...(cfg.admins ? db.prepare(`SELECT email FROM users WHERE company_id = ? AND role = 'admin' AND active = 1`).all(cid).map(u => u.email) : [])].filter(Boolean))];
+    const out = { email: 0, wa: 0, failed: 0, subject: pack.subject };
+    if (emails.length) {
+      try {
+        const sc = smtpCfg(cid);
+        await mail.sendMail(sc, { to: emails.join(', '), subject: pack.subject, text: pack.text.replace(/\*/g, ''), html: R.emailDocHTML({ co: { ...set, name: c.name }, intro: '', html: pack.html }) });
+        logMail(cid, userName, 'summary', null, null, month, emails.join(', '), pack.subject); out.email = emails.length;
+      } catch (e) { logMail(cid, userName, 'summary', null, null, month, emails.join(', '), pack.subject, e); out.failed++; }
+    }
+    for (const n of cfg.wa || []) { try { await waSendRaw(cid, userName, n, pack.text, null, null, 'summary:' + month); out.wa++; } catch (_) { out.failed++; } }
+    return out;
+  }
+  async function runOwnerSummaries(at = new Date()) {
+    const out = { sent: 0, failed: 0 };
+    const today = new Date(at.getTime() + 7 * 3600000).toISOString().slice(0, 10); // WIB
+    const y = +today.slice(0, 4), m = +today.slice(5, 7);
+    const month = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+    for (const c of db.prepare('SELECT id, settings FROM companies').all()) {
+      const cfg = { ...OS_DEF, ...(JSON.parse(c.settings || '{}').ownerSummary || {}) };
+      if (!cfg.enabled || +today.slice(8) < (+cfg.day || 1)) continue;
+      const st = kvGet(c.id, 'owner_summary_sent') || {};
+      if (st.month === month && (st.ok || st.tries >= 3)) continue;
+      let r; try { r = await sendOwnerSummaryFor(c.id, month); } catch (e) { console.error(e); r = { email: 0, wa: 0, failed: 1 }; }
+      const ok = r.email + r.wa > 0;
+      kvSet(c.id, 'owner_summary_sent', { month, ok, tries: (st.month === month ? st.tries || 0 : 0) + 1, at: today });
+      if (ok) out.sent++; else out.failed++;
+    }
+    return out;
+  }
+  on('POST', '/api/owner-summary/send', true, async ({ user, body }) => {
+    needRole(user, 'admin'); notApi(user);
+    const month = String(body.month || '');
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw bad('Bulan tidak valid');
+    const r = await sendOwnerSummaryFor(user.company_id, month, user.name);
+    if (!r.email && !r.wa && !r.failed) throw bad('Belum ada penerima. Isi email/WhatsApp atau centang "kirim ke semua admin".');
+    audit(user, 'settings', null, null, `Mengirim ringkasan bulanan ${month}`);
+    return r;
+  });
+
   /* ---------- Pengguna ---------- */
   function cleanPerms(p) {
     if (!p || typeof p !== 'object' || !P.PRESETS[p.preset]) return null;
@@ -1822,7 +1901,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
 
   const server = http.createServer((req, res) => { handle(req, res); });
   server.on('close', () => { clearInterval(purgeTimer); if (hourly) clearInterval(hourly); if (bootTimer) clearTimeout(bootTimer); try { db.close(); } catch (_) { /* abaikan */ } });
-  return { server, db, runAutoReminders, runDunning, autoSnapshots, runScheduledReports, runTaxReminders };
+  return { server, db, runAutoReminders, runDunning, autoSnapshots, runScheduledReports, runTaxReminders, runOwnerSummaries };
 }
 
 if (require.main === module) {
