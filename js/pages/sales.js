@@ -2,7 +2,7 @@
 /* =========================================================
    Penjualan, Faktur, Pelanggan, Produk & Layanan
    ========================================================= */
-const SALES_TABS = [['#/sales', 'Semua penjualan'], ['#/invoices', 'Faktur'], ['#/estimates', 'Penawaran'], ['#/sales-orders', 'Pesanan'], ['#/deliveries', 'Surat jalan'], ['#/customers', 'Pelanggan'], ['#/price-lists', 'Harga &amp; promo'], ['#/products', 'Produk &amp; Layanan']];
+const SALES_TABS = [['#/sales', 'Semua penjualan'], ['#/invoices', 'Faktur'], ['#/estimates', 'Penawaran'], ['#/sales-orders', 'Pesanan'], ['#/deliveries', 'Surat jalan'], ['#/customers', 'Pelanggan'], ['#/collections', 'Penagihan'], ['#/contracts', 'Kontrak'], ['#/subscriptions', 'Langganan'], ['#/price-lists', 'Harga &amp; promo'], ['#/products', 'Produk &amp; Layanan']];
 const SALES_TYPES = ['invoice', 'salesReceipt', 'payment', 'creditMemo'];
 const EST_FILTERS = { '': 'Semua status', 'est-pending': 'Menunggu', expired: 'Kedaluwarsa', 'est-accepted': 'Diterima', 'est-rejected': 'Ditolak', 'est-invoiced': 'Sudah difakturkan' };
 const STATUS_FILTERS = { '': 'Semua status', unpaid: 'Belum lunas', overdue: 'Jatuh tempo', open: 'Belum jatuh tempo', paid: 'Lunas' };

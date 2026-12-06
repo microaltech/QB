@@ -269,8 +269,9 @@ function enterApp() {
   if (isRemote()) startSync();
   render();
   clearInterval(API.recurTimer);
-  setTimeout(() => runRecurring(), 300);
-  API.recurTimer = setInterval(() => runRecurring(), 15 * 60 * 1000);
+  const auto = async () => { await runRecurring(); if (typeof runSubscriptions === 'function') await runSubscriptions(); };
+  setTimeout(auto, 300);
+  API.recurTimer = setInterval(auto, 15 * 60 * 1000);
 }
 async function logout() {
   if (OFFLINE.box.length && !await confirmDialog(`${OFFLINE.box.length} perubahan offline belum terkirim ke server dan akan hilang bila Anda keluar. Tetap keluar?`, { okText: 'Keluar', danger: true })) return;

@@ -3,7 +3,7 @@
    Persediaan: multi-gudang, transfer stok, stok opname,
    paket/rakitan, kartu stok
    ========================================================= */
-const INV_TABS = [['#/stock', 'Stok per gudang'], ['#/stock-transfers', 'Transfer stok'], ['#/stock-counts', 'Stok opname'], ['#/production', 'Produksi'], ['#/landed-costs', 'Biaya pendaratan'], ['#/warehouses', 'Gudang'], ['#/labels', 'Label barcode'], ['#/products', 'Produk &amp; Layanan']];
+const INV_TABS = [['#/stock', 'Stok per gudang'], ['#/stock-transfers', 'Transfer stok'], ['#/stock-counts', 'Stok opname'], ['#/production', 'Produksi'], ['#/landed-costs', 'Biaya pendaratan'], ['#/warehouses', 'Gudang'], ['#/consignment', 'Konsinyasi'], ['#/labels', 'Label barcode'], ['#/products', 'Produk &amp; Layanan']];
 const whList = () => DB.warehouses.length ? DB.warehouses.filter(w => w.active !== false) : [{ id: 'main', name: 'Gudang utama' }];
 const reorderOf = it => num(it.reorder) || 5;
 const stockItems = () => DB.items.filter(i => i.type === 'inventory' && i.active !== false).sort((a, b) => a.name.localeCompare(b.name));
@@ -88,6 +88,8 @@ function openWarehouseForm(id) {
   const m = openModal({ title: src ? 'Ubah gudang' : 'Gudang baru', size: 'md', body: `<form onsubmit="return false" class="stack-form">
     ${field('Nama gudang *', `<input class="input" name="name" value="${esc(w.name)}">`)}${field('Alamat', `<textarea class="input" name="address" rows="2">${esc(w.address)}</textarea>`)}
     <label class="check"><input type="checkbox" name="isDefault" ${w.isDefault ? 'checked' : ''}> Gudang utama (default transaksi &amp; stok awal)</label>
+    ${field('Mitra konsinyasi (kosong = gudang sendiri)', `<select class="input" name="consigneeId">${options(DB.customers.filter(c => c.active !== false || c.id === w.consigneeId), w.consigneeId || '', { blank: '— Bukan konsinyasi —' })}</select>`)}
+    ${field('Komisi mitra % (dipotong di faktur)', `<input class="input num" type="number" step="any" min="0" max="100" name="consignPct" value="${num(w.consignPct) || ''}">`)}
     ${src ? `<label class="check"><input type="checkbox" name="active" ${w.active !== false ? 'checked' : ''}> Aktif</label>` : ''}</form>`,
     footer: `<button class="btn" data-close>Batal</button><button class="btn primary" data-ok>Simpan</button>` });
   $('[data-ok]', m.el).onclick = async () => {
@@ -95,7 +97,8 @@ function openWarehouseForm(id) {
     if (!d.name.trim()) { toast('Nama wajib diisi', 'err'); return; }
     if (src && src.active !== false && !d.active && stockItems().some(i => qtyOnHand(i, src.id) > 0)) { toast('Gudang masih memiliki stok. Pindahkan stok terlebih dahulu.', 'err'); return; }
     // gudang pertama memakai id 'main' agar stok lama tetap di sana
-    const out = Object.assign({}, src || { id: DB.warehouses.length ? uid() : 'main' }, { name: d.name.trim(), address: d.address, isDefault: d.isDefault, active: src ? d.active : true });
+    const out = Object.assign({}, src || { id: DB.warehouses.length ? uid() : 'main' }, { name: d.name.trim(), address: d.address, isDefault: d.isDefault, active: src ? d.active : true, consigneeId: d.consigneeId || '', consignPct: num(d.consignPct) });
+    if (out.consigneeId && out.isDefault) { toast('Gudang konsinyasi tidak dapat menjadi gudang utama', 'err'); return; }
     const ops = [{ coll: 'warehouses', data: out }];
     if (d.isDefault) for (const o of DB.warehouses) if (o.id !== out.id && o.isDefault) ops.push({ coll: 'warehouses', data: Object.assign({}, o, { isDefault: false }) });
     if (!DB.warehouses.some(x => x.isDefault) && !d.isDefault && !src) out.isDefault = !DB.warehouses.length;

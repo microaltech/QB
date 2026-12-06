@@ -79,6 +79,10 @@ route('/petty-cash', () => pagePettyCash(), 'banking');
 route('/loans', () => pageLoans(), 'payroll');
 route('/group', () => pageGroup(), 'settings');
 route('/assistant', () => pageAssistant(), 'assistant');
+route('/collections', () => pageCollections(), 'sales');
+route('/contracts', () => pageContracts(), 'sales');
+route('/subscriptions', () => pageSubscriptions(), 'sales');
+route('/consignment', () => pageConsignment(), 'inventory');
 
 
 function buildChrome() {
