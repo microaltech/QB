@@ -88,7 +88,7 @@ document.addEventListener('change', async e => {
 });
 
 /* ---------- Keamanan & perangkat ---------- */
-const PUSH_TOPICS = [['approvals', 'Persetujuan (tagihan, klaim, permintaan pembelian, cuti)'], ['payments', 'Pembayaran pelanggan diterima'], ['inbox', 'Dokumen baru di kotak masuk email'], ['system', 'Pemberitahuan sistem']];
+const PUSH_TOPICS = [['approvals', 'Persetujuan (tagihan, klaim, permintaan pembelian, cuti)'], ['payments', 'Pembayaran pelanggan diterima'], ['inbox', 'Dokumen baru di kotak masuk email'], ['automation', 'Aturan otomatisasi'], ['system', 'Pemberitahuan sistem']];
 const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const b64uToU8 = s => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)); return Uint8Array.from(b, c => c.charCodeAt(0)); };
 async function currentPushSub() { if (!pushSupported()) return null; const reg = await navigator.serviceWorker.getRegistration(); return reg ? reg.pushManager.getSubscription() : null; }

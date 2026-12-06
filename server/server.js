@@ -16,6 +16,7 @@ const RV = require('./reportvm');
 const AI = require('./ai');
 const EXTRAS = require('./extras');
 const MORE = require('./more');
+const AUTOMATE = require('./automate');
 
 const ROOT = path.resolve(__dirname, '..');
 const ROLES = ['admin', 'standard', 'viewer'];
@@ -43,7 +44,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   const purgeTimer = setInterval(() => A.purgeExpired(db), 3600000);
   purgeTimer.unref();
   /* Tugas latar per jam: cadangan otomatis harian + pengingat faktur otomatis */
-  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runDunning().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); runTaxReminders().catch(e => console.error(e)); runOwnerSummaries().catch(e => console.error(e)); }, 3600000) : null;
+  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runDunning().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); runTaxReminders().catch(e => console.error(e)); runOwnerSummaries().catch(e => console.error(e)); try { AUT.runDaily().catch(e => console.error(e)); } catch (e) { console.error(e); } }, 3600000) : null;
   if (hourly) hourly.unref();
   const bootTimer = timers ? setTimeout(() => { try { autoSnapshots(); } catch (e) { console.error(e); } }, 5000) : null;
   if (bootTimer) bootTimer.unref();
@@ -1260,6 +1261,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     if (!changes || !changes.length) return;
     try { intercoSync(cid, changes); } catch (e) { console.error(e); }
     try { EXT.onChanges(cid, changes); } catch (e) { console.error(e); }
+    try { AUT.onChanges(cid, changes); } catch (e) { console.error(e); }
     const hooks = db.prepare('SELECT * FROM webhooks WHERE company_id = ? AND active = 1').all(cid);
     if (!hooks.length) return;
     for (const h of hooks) {
@@ -1841,6 +1843,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   const EXT = EXTRAS.init({ db, on, A, HttpError, bad, audit, getCompany, kvGet, kvSet, needRole, now, exportData, RV, raw, publicUser, companyOut, settingsOf, useBackupCode, cookieSecure, publicUrl,
     fetch: extFetch || undefined, googleClientId, googleClientSecret, trustProxy });
   const MOR = MORE.init({ db, on, tx, A, HttpError, bad, audit, getCompany, kvGet, kvSet, needRole, now, exportData, RV, R, P, settingsOf, getRec, listRecs, writeRecord, fireHooks, EXT, publicUrl, fetch: extFetch || undefined, COLLECTIONS });
+  const AUT = AUTOMATE.init({ db, on, needRole, bad, HttpError, now, audit, listRecs, getRec, writeRecord, fireHooks, getCompany, kvGet, kvSet, notify: EXT.notify, sendMail: mail.sendMail, smtpCfg, publicUrl, tx: fn => tx(db, fn), fetch: extFetch || undefined });
   async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const pm = url.pathname.match(/^\/p\/([^/]+)$/);

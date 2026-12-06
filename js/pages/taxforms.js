@@ -400,7 +400,7 @@ CLICK_EXT.push(
   extraTodos = function () {
     const items = prev(), T = todayISO();
     const n = meteraiDocs(addDays(T, -60), T).filter(x => x.st === 'needed').length;
-    if (n) items.push(`${icon('file', 16)} <span><b>${n} dokumen</b> perlu e-Meterai (nilai > ${money(meteraiCfg().threshold)})</span><a class="btn sm" href="#/tax?view=meterai">Lihat</a>`);
+    if (n) items.push(`${icon('tax', 16)} <span><b>${n} dokumen</b> perlu e-Meterai (nilai > ${money(meteraiCfg().threshold)})</span><a class="btn sm" href="#/tax?view=meterai">Lihat</a>`);
     const zc = DB.company.zakat; if (zc && +T.slice(5, 7) === +zc.haulMonth) { const Z = zakatCalc(T); if (Z.zakat > Z.paid) items.push(`${icon('bank', 16)} <span>Bulan haul: zakat perusahaan <b>${money(Z.zakat - Z.paid)}</b> belum dibayar</span><a class="btn sm" href="#/frameworks">Lihat</a>`); }
     return items;
   };
