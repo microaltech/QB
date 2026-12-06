@@ -123,8 +123,8 @@ const claimStatus = c => { const s = CLAIM_STATUS[c.status || 'draft'] || CLAIM_
 
 /* ---------- Persetujuan tagihan ---------- */
 const approvalLimit = () => num(DB.company.billApprovalLimit);
-const billNeedsApproval = b => approvalLimit() > 0 && purchaseTotal(b) * fx(b) >= approvalLimit();
-const billApproved = b => !billNeedsApproval(b) || b.approval?.status === 'approved';
+const billNeedsApproval = b => apRequired('bill', b).length > 0;
+const billApproved = b => apState('bill', b).status !== 'pending' && apState('bill', b).status !== 'rejected';
 
 /* ---------- Waktu kerja & biaya yang ditagihkan ulang ---------- */
 function unbilledFor(customerId) {

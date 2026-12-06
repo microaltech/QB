@@ -117,7 +117,7 @@ function pageBudgets() {
   const list = DB.budgets.slice().sort((a, b) => b.fyStart.localeCompare(a.fyStart));
   return pageHead('Anggaran', `<button class="btn primary" data-budget-new>${icon('plus', 16)} Anggaran baru</button>`) + tabs(ACCT_TABS, '#/budgets') +
     dataTable([
-      { h: 'Nama', f: b => `<a href="#/budget/${b.id}"><b>${esc(b.name)}</b></a>` },
+      { h: 'Nama', f: b => `<a href="#/budget/${b.id}"><b>${esc(b.name)}</b></a>${b.classId ? ` <span class="pill">${esc(className(b.classId))}</span>` : ''}` },
       { h: 'Tahun buku', f: b => `${fmtDate(b.fyStart)} – ${fmtDate(monthEnd(addMonths(b.fyStart, 11)))}` },
       { h: 'Anggaran pendapatan', cls: 'num', f: b => money(sum(budgetAccounts().filter(a => ['income', 'oi'].includes(a.type)), a => budgetTotal(b, a.id))) },
       { h: 'Anggaran beban', cls: 'num', f: b => money(sum(budgetAccounts().filter(a => ['cogs', 'expense', 'oe'].includes(a.type)), a => budgetTotal(b, a.id))) },
@@ -130,6 +130,7 @@ function openBudgetNew() {
   const body = `<form onsubmit="return false" class="stack-form">
     ${field('Nama anggaran', `<input class="input" name="name" value="Anggaran ${+fy.slice(0, 4) + (DB.company.fiscalStartMonth > 1 ? '/' + (+fy.slice(0, 4) + 1) : '')}">`)}
     ${field('Tahun buku mulai', `<select class="input" name="fyStart">${years.map(y => `<option value="${y}" ${y === fy ? 'selected' : ''}>${fmtDateLong(y)}</option>`).join('')}</select>`)}
+    ${DB.classes.length ? field('Berlaku untuk (departemen/proyek)', `<select class="input" name="classId"><option value="">Seluruh perusahaan</option>${DB.classes.filter(c => c.active !== false).map(c => `<option value="${c.id}">${esc((CLASS_KINDS[c.kind] || '') + ': ' + c.name)}</option>`).join('')}</select>`) : ''}
     ${field('Isi awal', `<select class="input" name="prefill"><option value="actual">Dari realisasi 12 bulan sebelumnya</option><option value="empty">Kosong</option></select>`)}
     ${field('Penyesuaian (%)', `<input class="input num" type="number" step="any" name="pct" value="10">`)}
   </form>`;
@@ -137,11 +138,11 @@ function openBudgetNew() {
   const f = $('form', m.el);
   $('[data-ok]', m.el).onclick = async () => {
     const d = formData(f);
-    const b = { id: uid(), name: d.name.trim() || 'Anggaran', fyStart: d.fyStart, amounts: {} };
+    const b = { id: uid(), name: d.name.trim() || 'Anggaran', fyStart: d.fyStart, amounts: {}, classId: d.classId || '' };
     if (d.prefill === 'actual') {
       const k = 1 + num(d.pct) / 100;
       for (let i = 0; i < 12; i++) {
-        const s = addMonths(d.fyStart, i - 12), bal = balancesMap(s, monthEnd(s));
+        const s = addMonths(d.fyStart, i - 12), bal = balancesMap(s, monthEnd(s), b.classId ? p => p.proj === b.classId || p.loc === b.classId : null);
         for (const a of budgetAccounts()) { const v = Math.round(bal[a.id] * k / 1000) * 1000; if (v) { (b.amounts[a.id] = b.amounts[a.id] || Array(12).fill(0))[i] = v; } }
       }
     }

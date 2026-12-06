@@ -391,29 +391,8 @@ formExt({
     ...[['expense', DB.expenses], ['bill', DB.bills]].flatMap(([ty, list]) => list.filter(d => d.billedInvoiceId === doc.id).map(d => ({ coll: COLLECTION[ty], data: Object.assign({}, d, { billedInvoiceId: '' }) }))),
   ],
 });
-formExt({
-  types: ['bill'],
-  fields: (type, doc) => {
-    if (!approvalLimit()) return '';
-    const st = doc.approval?.status;
-    return `<div class="field" data-approval><span>Persetujuan (≥ ${money(approvalLimit())})</span><div>${st === 'approved' ? statusPill({ key: 'paid', label: 'Disetujui ' + (doc.approval.by || '') }) : `<span data-apst>${statusPill({ key: 'open', label: 'Perlu persetujuan' })}</span>`}
-      ${can('admin') && st !== 'approved' ? `<label class="check"><input type="checkbox" name="approveNow"> Setujui sekarang</label>` : ''}</div></div>`;
-  },
-  read: (type, f, out, doc) => {
-    if (!billNeedsApproval(out)) { delete out.approval; return true; }
-    const old = doc.id ? getTxn('bill', doc.id) : null;
-    const same = old && round2(purchaseTotal(old) * fx(old)) === round2(purchaseTotal(out) * fx(out));
-    if (f.approveNow?.checked) out.approval = { status: 'approved', by: API.user?.name || 'Admin', at: new Date().toISOString() };
-    else if (old?.approval?.status === 'approved' && same) out.approval = old.approval;
-    else out.approval = { status: 'pending', requestedBy: API.user?.name || '', at: new Date().toISOString() };
-    return true;
-  },
-});
-async function approveBill(id) {
-  const b = getTxn('bill', id); if (!b) return;
-  try { await saveTxn('bill', Object.assign(structuredClone(b), { approval: { status: 'approved', by: API.user?.name || 'Admin', at: new Date().toISOString() } })); toast('Tagihan disetujui'); refresh(); } catch (e) { toast(errMsg(e), 'err'); }
-}
-function pendingBillApprovals() { return DB.bills.filter(b => billNeedsApproval(b) && b.approval?.status !== 'approved' && billBalance(b) > 0); }
+async function approveBill(id) { return approveDoc('bill', id); }
+function pendingBillApprovals() { return DB.bills.filter(b => !billApproved(b) && billBalance(b) > 0); }
 
 /* Laporan penggajian */
 REPORTS.push({ group: 'Penggajian', items: [

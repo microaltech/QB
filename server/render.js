@@ -161,6 +161,51 @@ ${co.payInstructions ? `<div class="card"><h2>Cara pembayaran</h2><div class="mu
 <p class="muted" style="text-align:center;font-size:12px">Ada pertanyaan? Hubungi ${esc(co.name)}${co.email ? ' · ' + esc(co.email) : ''}${co.phone ? ' · ' + esc(co.phone) : ''}</p></div></body></html>`;
 }
 
+/* Tagihan pemasok: subtotal + PPN − PPh dipotong */
+function purchaseTotals(doc) {
+  const cur = curOf(doc);
+  let subtotal = 0, taxable = 0;
+  for (const l of doc.lines || []) { const a = round2(num(l.qty ?? 1) * num(l.rate ?? l.amount)); subtotal += a; if (l.taxable) taxable += a; }
+  subtotal = round2(subtotal);
+  const tax = num(doc.taxRate) ? roundCur(taxable * num(doc.taxRate) / 100, cur) : 0;
+  const pph = doc.pphType && num(doc.pphRate) ? roundCur(subtotal * num(doc.pphRate) / 100, cur) : 0;
+  return { subtotal, tax, pph, total: round2(subtotal + tax), payable: round2(subtotal + tax - pph) };
+}
+/* Portal pemasok: status tagihan & pembayaran, PO terbuka, unggah faktur */
+function vendorPortalPage(d) {
+  const { co, vendor, bills, payments, pos, inbox, token, msg, err } = d;
+  const open = bills.filter(b => b.balance > 0.004);
+  const st = b => b.balance <= 0.004 ? '<span class="pill ok">Lunas</span>' : b.pending ? '<span class="pill due">Dalam persetujuan</span>' : b.dueDate && b.dueDate < d.today ? '<span class="pill due">Dijadwalkan dibayar</span>' : '<span class="pill due">Belum dibayar</span>';
+  return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Portal pemasok · ${esc(co.name)}</title>
+<style>
+body{margin:0;background:#f4f6f5;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#1d2a24}
+.wrap{max-width:960px;margin:0 auto;padding:24px 16px}.card{background:#fff;border:1px solid #e3e8e5;border-radius:12px;padding:22px;margin-bottom:16px}
+.co{font-size:20px;font-weight:700;color:#0e7a4f}.muted{color:#5f6d66;font-size:14px}h2{font-size:17px;margin:0 0 12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}.stat b{display:block;font-size:24px;margin-top:4px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:8px 6px;border-bottom:1px solid #eef1ef;text-align:left}th{font-size:12px;color:#5f6d66;text-transform:uppercase}.r{text-align:right}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:700}.ok{background:#dff3e8;color:#0e7a4f}.due{background:#fdf1dc;color:#8a5a00}.bad{background:#fde3e1;color:#a12a1f}
+.btn{display:inline-block;padding:8px 14px;border-radius:8px;border:1px solid #0e7a4f;background:#0e7a4f;color:#fff;font-size:14px;cursor:pointer}
+.msg{background:#dff3e8;color:#0e7a4f;padding:10px 14px;border-radius:8px;margin-bottom:14px}.err{background:#fde3e1;color:#a12a1f;padding:10px 14px;border-radius:8px;margin-bottom:14px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:#5f6d66}
+input,textarea{padding:8px;border:1px solid #c9d3ce;border-radius:6px;font-size:14px;font-family:inherit}
+</style></head><body><div class="wrap">
+<div class="card"><div class="co">${esc(co.name)}</div><div class="muted">Portal pemasok untuk <b>${esc(vendor.name)}</b></div></div>
+${msg ? `<div class="msg">${esc(msg)}</div>` : ''}${err ? `<div class="err">${esc(err)}</div>` : ''}
+<div class="card stats"><div class="stat"><span class="muted">Belum dibayar</span><b>${money(open.reduce((a, b) => a + b.balance, 0))}</b></div><div class="stat"><span class="muted">Tagihan terbuka</span><b>${open.length}</b></div><div class="stat"><span class="muted">Dibayar 90 hari terakhir</span><b>${money(payments.filter(p => p.date >= d.since).reduce((a, p) => a + p.amount, 0))}</b></div></div>
+<div class="card"><h2>Kirim faktur</h2><form method="post" action="/vportal/${esc(token)}/upload" enctype="multipart/form-data" class="form">
+<label>No. faktur Anda *<input name="number" required maxlength="60"></label><label>Tanggal faktur *<input name="date" type="date" required></label>
+<label>Jumlah (Rp, termasuk PPN) *<input name="amount" type="number" step="any" min="1" required></label><label>No. PO (bila ada)<input name="po" maxlength="40"></label>
+<label style="grid-column:1/-1">Catatan<textarea name="note" rows="2" maxlength="1000"></textarea></label>
+<label style="grid-column:1/-1">File faktur (PDF/JPG/PNG, maks. 10 MB) *<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required></label>
+<div><button class="btn" type="submit">Kirim faktur</button></div></form>
+${inbox.length ? `<h2 style="margin-top:18px">Faktur yang Anda kirim</h2><table><thead><tr><th>Dikirim</th><th>No.</th><th class="r">Jumlah</th><th>Status</th></tr></thead><tbody>${inbox.map(x => `<tr><td>${dateLong(x.at.slice(0, 10))}</td><td>${esc(x.number)}</td><td class="r">${money(x.amount)}</td><td>${x.status === 'processed' ? '<span class="pill ok">Diterima &amp; dicatat</span>' : x.status === 'rejected' ? `<span class="pill bad">Ditolak</span> <span class="muted">${esc(x.reason || '')}</span>` : '<span class="pill due">Sedang diperiksa</span>'}</td></tr>`).join('')}</tbody></table>` : ''}</div>
+<div class="card"><h2>Tagihan</h2>${bills.length ? `<table><thead><tr><th>No.</th><th>Tanggal</th><th>Jatuh tempo</th><th class="r">Total</th><th class="r">Sisa</th><th>Status</th></tr></thead><tbody>${bills.map(b => `<tr><td>${esc(b.number || '—')}</td><td>${dateLong(b.date)}</td><td>${b.dueDate ? dateLong(b.dueDate) : ''}</td><td class="r">${money(b.total, b.cur)}</td><td class="r"><b>${money(b.balance, b.cur)}</b></td><td>${st(b)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Belum ada tagihan.</p>'}</div>
+${pos.length ? `<div class="card"><h2>Pesanan pembelian terbuka</h2><table><thead><tr><th>No. PO</th><th>Tanggal</th><th class="r">Total</th></tr></thead><tbody>${pos.map(p => `<tr><td>${esc(p.number)}</td><td>${dateLong(p.date)}</td><td class="r">${money(p.total, p.cur)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+${payments.length ? `<div class="card"><h2>Pembayaran diterima</h2><table><thead><tr><th>Tanggal</th><th>No.</th><th>Untuk tagihan</th><th class="r">Jumlah</th></tr></thead><tbody>${payments.map(p => `<tr><td>${dateLong(p.date)}</td><td>${esc(p.number)}</td><td>${esc(p.refs)}</td><td class="r">${money(p.amount, p.cur)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+<p class="muted" style="text-align:center;font-size:12px">Ada pertanyaan? Hubungi ${esc(co.name)}${co.email ? ' · ' + esc(co.email) : ''}${co.phone ? ' · ' + esc(co.phone) : ''}</p></div></body></html>`;
+}
+
 function simplePage(title, msg) {
   return `<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title></head>
 <body style="font-family:system-ui,Arial,sans-serif;background:#f4f6f5;color:#1d2a24;display:grid;place-items:center;min-height:100vh;margin:0"><div style="background:#fff;padding:32px;border-radius:12px;border:1px solid #e3e8e5;max-width:420px;text-align:center"><h2 style="margin-top:0">${esc(title)}</h2><p>${esc(msg)}</p></div></body></html>`;
@@ -188,4 +233,4 @@ const sanitizeDoc = h => String(h || '').slice(0, 2000000)
   .replace(/(href|src)\s*=\s*("|')\s*(javascript|vbscript):[^"']*\2/gi, '$1="#"')
   .replace(/src\s*=\s*("|')(?!data:image\/(png|jpe?g|gif|webp);base64,)[^"']*\1/gi, 'src=""');
 
-module.exports = { portalPage, emailDocHTML, sanitizeDoc, salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };
+module.exports = { vendorPortalPage, purchaseTotals, portalPage, emailDocHTML, sanitizeDoc, salesTotals, invoicePaid, docView, emailHTML, emailText, publicPage, simplePage, money, dateLong, esc, NOUN };

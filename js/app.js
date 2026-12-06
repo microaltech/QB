@@ -83,6 +83,9 @@ route('/collections', () => pageCollections(), 'sales');
 route('/contracts', () => pageContracts(), 'sales');
 route('/subscriptions', () => pageSubscriptions(), 'sales');
 route('/consignment', () => pageConsignment(), 'inventory');
+route('/approvals', () => pageApprovals(), 'expenses');
+route('/bulk-pay', p => { afterRender(bindBulkPay); return pageBulkPay(p); }, 'expenses');
+route('/vendor-inbox', () => pageVendorInbox(), 'expenses');
 
 
 function buildChrome() {
