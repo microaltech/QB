@@ -49,6 +49,9 @@ function pageTax(params) {
   const sub = `<nav class="seg">${TAX_VIEWS.map(([k, l]) => `<a href="#/tax?view=${k}&y=${year}" class="${k === view ? 'active' : ''}">${l}</a>`).join('')}</nav>`;
   const head = pageHead('Pajak', `<button class="btn" data-new="expense">Catat setoran pajak</button>`) + tabs(ACCT_TABS, '#/tax') + sub;
   if (view === 'fiscal') return fiscalView(params, head);
+  if (view === 'umkm') return umkmView(params, head);
+  if (view === 'nr') return notaReturView(params, head);
+  if (view === 'fpin') return fpInView(params, head);
   const tax = sysAcct('tax'), vin = sysAcct('vat_in');
   if (view === 'ppn') {
     const rows = ppnByMonth(year);

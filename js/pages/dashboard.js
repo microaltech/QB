@@ -174,6 +174,7 @@ function todoCard() {
   if (DB.employees.some(e => e.active !== false) && +T.slice(8) >= 20 && !DB.payruns.some(r => r.period === T.slice(0, 7))) items.push(`${icon('people', 16)} <span>Gaji <b>${periodLabel(T.slice(0, 7))}</b> belum diproses</span><button class="btn sm" data-payrun-new>Proses gaji</button>`);
   const unb = DB.timeEntries.filter(t => t.billable !== false && !t.invoiceId);
   if (unb.length) items.push(`${icon('repeat', 16)} <span><b>${_nf.format(sum(unb, t => t.hours))} jam kerja</b> belum ditagihkan</span><a class="btn sm" href="#/time">Tagihkan</a>`);
+  if (typeof extraTodos === 'function') items.push(...extraTodos());
   if (!items.length || !can('write')) return '';
   return `<section class="card todo"><div class="card-head"><h3>Perlu tindakan</h3></div><ul>${items.map(x => `<li>${x}</li>`).join('')}</ul></section>`;
 }

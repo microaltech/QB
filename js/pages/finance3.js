@@ -160,6 +160,7 @@ function taxDeadlines(from, to) {
     if (num(co.pph25) > 0) add('pph25', 'setor', per, dayOfNext(per, 15), { fixed: num(co.pph25) });
     if (co.pkp !== false && (num(co.taxRate) > 0 || co.pkp)) { add('ppn', 'setor', per, dayOfNext(per, 'end')); add('ppn', 'lapor', per, dayOfNext(per, 'end')); }
     if (hasEmp) add('bpjs', 'setor', per, dayOfNext(per, 10));
+    if (co.umkm && co.umkm.enabled && TAX_KINDS.pph_umkm) add('pph_umkm', 'setor', per, dayOfNext(per, 15));
   }
   for (let y = +from.slice(0, 4) - 1; y <= +to.slice(0, 4); y++) {
     add('spt_badan', 'lapor', String(y), `${y + 1}-04-30`);
@@ -173,6 +174,7 @@ function taxDeadlines(from, to) {
 function taxAmount(t) {
   if (t.action !== 'setor') return null;
   if (t.fixed) return t.fixed;
+  if (t.kind === 'pph_umkm') return typeof umkmTax === 'function' ? umkmTax(t.period) : 0;
   if (t.kind === 'ppn') return round2(taxMovement('tax', t.period, true) - (-taxMovement('vat_in', t.period, true)));
   return taxMovement(TAX_KINDS[t.kind].sys, t.period);
 }
