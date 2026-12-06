@@ -270,7 +270,7 @@ function enterApp() {
   if (isRemote() && typeof loadGroupPeers === 'function') loadGroupPeers();
   render();
   clearInterval(API.recurTimer);
-  const auto = async () => { await runRecurring(); if (typeof runSubscriptions === 'function') await runSubscriptions(); };
+  const auto = async () => { await runRecurring(); if (typeof runSubscriptions === 'function') await runSubscriptions(); if (typeof runLateFees === 'function' && lateCfg().auto) await runLateFees(); };
   setTimeout(auto, 300);
   API.recurTimer = setInterval(auto, 15 * 60 * 1000);
 }
