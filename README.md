@@ -22,6 +22,10 @@ Buka `http://localhost:3000`, klik **Daftarkan perusahaan**. Akun pertama menjad
 | `AI_MODEL` | `claude-opus-5-5` | Model Claude yang dipakai Asisten AI |
 | `AI_PER_HOUR` | `120` | Batas permintaan AI per perusahaan per jam |
 | `PUBLIC_URL` | — | Alamat publik aplikasi (mis. `https://buku.perusahaan.co.id`) untuk tautan di email dan alamat kembali/callback pembayaran online (Xendit/Midtrans harus dapat menjangkau `https://…/api/pay/callback/<penyedia>`); bila kosong diambil dari alamat yang dipakai pengguna |
+| `TRUST_PROXY` | — | Set `1` bila di balik reverse proxy, agar IP klien dibaca dari `X-Forwarded-For` (dipakai pembatasan IP & daftar sesi). Jangan diaktifkan tanpa proxy |
+| `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` | — | Aktifkan "Masuk dengan Google" (OAuth client tipe *Web application*, redirect URI `https://…/auth/google/callback`). Hanya akun yang emailnya sudah terdaftar di BukuKas yang bisa masuk |
+| `INBOUND_EMAIL_DOMAIN` | — | Domain email masuk untuk kotak masuk dokumen (mis. `masuk.perusahaan.co.id`); layanan email masuk meneruskan email ke `POST /inbound/email/<token>` |
+| `PUSH_SUBJECT` | `PUBLIC_URL` |  Kontak VAPID untuk Web Push (`mailto:` atau URL). Kunci VAPID dibuat otomatis dan disimpan di database |
 
 Untuk produksi, jalankan di balik reverse proxy HTTPS (mis. Nginx/Caddy). Server membuat **cadangan otomatis harian** (14 terakhir disimpan) di dalam database; tetap salin `data/bukukas.db` ke tempat lain secara berkala.
 
@@ -122,6 +126,24 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **WhatsApp** | Kirim faktur, penawaran, kuitansi, dan pengingat piutang lewat WhatsApp Business Cloud API (teks atau template), atau lewat wa.me bila belum diatur |
 | **Offline penuh** | Mode server tetap bisa dibuka tanpa koneksi dari salinan data di perangkat; perubahan masuk antrean dan dikirim otomatis saat tersambung, konflik disimpan untuk ditinjau |
 | **English & dokumen dwibahasa** | Antarmuka bahasa Inggris (tombol ID/EN di sidebar) dan dokumen Indonesia, English, atau dwibahasa (Pengaturan › Tampilan dokumen) |
+| **PPh Final UMKM** | PP 55/2022: tarif 0,5% dari omzet bruto bulanan, batas omzet tidak kena pajak Rp 500 juta (orang pribadi), batas waktu pemakaian tarif, kertas kerja, jurnal, dan pencatatan setoran (NTPN) |
+| **Amortisasi** | Biaya dibayar di muka & pendapatan diterima di muka diamortisasi otomatis per bulan dengan jadwal dan jurnal |
+| **Checklist tutup buku** | Daftar periksa akhir bulan (rekonsiliasi, penyusutan, amortisasi, revaluasi, pajak, tinjauan anomali) dengan status otomatis dan kunci periode |
+| **Nota retur & faktur masukan** | Nota retur/pembatalan penjualan & pembelian, impor faktur pajak masukan dari Coretax dan pencocokan dengan tagihan |
+| **Multi-satuan** | Satuan dasar + satuan beli/jual dengan faktor konversi (mis. dus = 24 pcs) di semua dokumen dan stok |
+| **MRP** | Kebutuhan bahan dari pesanan & rencana produksi berdasarkan BOM, stok, dan pesanan terbuka; buat permintaan pembelian dari kekurangan |
+| **Permintaan pembelian & RFQ** | Permintaan pembelian → persetujuan → permintaan penawaran ke beberapa pemasok → bandingkan → PO |
+| **Hitung stok dengan pemindai** | Stok opname memakai kamera ponsel atau pemindai barcode |
+| **Shift kasir POS** | Buka/tutup shift dengan modal awal, setoran & penarikan kas, rekap per metode bayar, selisih kas |
+| **Poin, voucher & kartu hadiah** | Poin loyalitas per pelanggan, voucher diskon dengan syarat, kartu hadiah dengan saldo (kewajiban) |
+| **Cicilan & denda** | Jadwal cicilan per faktur dan denda keterlambatan otomatis (sejak tanggal aktivasi, tanpa menagih ulang periode yang sudah didenda) |
+| **Anggaran proyek & % selesai** | Anggaran biaya per proyek, nilai kontrak, pengakuan pendapatan metode persentase penyelesaian dengan jurnal |
+| **Portal akuntan** | Admin membuat kode undangan sekali pakai (berlaku 7 hari); akuntan memakai akunnya sendiri untuk membuka buku semua klien dari satu login, dengan ringkasan per klien (kas, piutang lewat tempo, tagihan jatuh tempo, mutasi belum ditinjau, tenggat pajak, status tutup buku). Perubahan tercatat atas nama akuntan dan akses dapat dicabut |
+| **Keamanan & perangkat** | Masuk dengan Google (OIDC, tetap meminta 2FA bila aktif), daftar perangkat yang sedang masuk & keluarkan dari jarak jauh, pembatasan alamat IP/CIDR per perusahaan (dengan pengaman agar admin tidak mengunci dirinya sendiri) |
+| **Notifikasi push** | Web Push ke ponsel/desktop untuk persetujuan yang menunggu, pembayaran pelanggan, dan dokumen baru di kotak masuk; dipilih per topik per perangkat |
+| **Kotak masuk dokumen** | Alamat email khusus per perusahaan; lampiran email (PDF, gambar, CSV, Excel) masuk ke daftar untuk dijadikan tagihan/pengeluaran (terlampir otomatis) atau dibaca AI |
+| **Feed data** | URL baca-saja CSV/JSON (transaksi, buku besar, baris penjualan/pembelian, neraca saldo, master data, laporan) untuk Excel Power Query, Google Sheets `IMPORTDATA`, dan Power BI; tanpa data gaji |
+| **Simulasi arus kas** | "Bagaimana jika": pelanggan bayar lebih lambat, % piutang tertagih, tunda bayar pemasok, perubahan penjualan/biaya, item sekali/bulanan (pinjaman, rekrutmen); grafik dasar vs skenario, saldo terendah, minggu di bawah kas minimum, skenario tersimpan |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -136,6 +158,7 @@ server/mail.js        klien SMTP tanpa dependensi (STARTTLS/SSL, AUTH, MIME UTF-
 server/render.js      HTML email & halaman faktur publik
 server/reportvm.js    menjalankan mesin laporan klien di server (laporan terjadwal, alat Asisten AI)
 server/ai.js          Asisten AI (Claude API): baca struk ke JSON terstruktur, tanya-jawab dengan alat baca-saja
+server/extras.js      portal akuntan, login Google, sesi & pembatasan IP, Web Push (VAPID, aes128gcm), kotak masuk email, feed data
 test/*.test.js        tes API (node:test), termasuk server SMTP palsu
 index.html            kerangka aplikasi
 css/app.css           gaya
@@ -156,7 +179,8 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       payroll, inventory, orders [SO, surat jalan, POS, statement], tools [Coretax,
                       fiskal, proyeksi kas, impor, integrasi, 2FA, riwayat], access, sales2 [harga, komisi,
                       DP, portal], inventory2 [GRN, lot, BOM, landed cost], finance2 [rasio, kas kecil,
-                      kasbon, konsolidasi], ai, wa)
+                      kasbon, konsolidasi], ai, wa, close [Q], procure [R],
+                      retail & progress [S], connect [T: akuntan, keamanan, inbox, feed, simulasi kas])
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
 ```
@@ -197,6 +221,15 @@ Semua endpoint di bawah `/api`, JSON, memakai cookie sesi.
 | POST | `/ai/categorize` `{ lineIds }` (saran kategori mutasi bank) | akses ubah perbankan |
 | POST | `/owner-summary/send` `{ month: "YYYY-MM" }` · `/tax-reminders/run` | admin |
 | GET | `/group/peers` · `/interco/log` | semua · admin |
+| GET · DELETE · POST | `/me/sessions` · `/me/sessions/:id` · `/me/sessions/logout-others` | pengguna sendiri |
+| GET / PUT | `/security` `{ ipAllow: ["1.2.3.4", "10.0.0.0/24"] }` | admin |
+| POST · GET · PATCH · DELETE | `/accountants/invite` · `/accountants` · `/accountants/:id` | admin |
+| POST · GET · POST | `/accountant/join` `{ code }` · `/accountant/clients?stats=1` · `/me/switch` `{ companyId }` | akuntan |
+| GET · POST | `/push/config` · `/push/subscribe` · `/push/unsubscribe` · `/push/test` | semua |
+| GET · POST · GET · PATCH | `/inbox/config` · `/inbox/rotate` · `/inbox` · `/inbox/:id` | sesuai hak akses pengeluaran |
+| GET · POST · DELETE | `/feeds` · `/feeds/:id` | admin |
+
+Tanpa prefiks `/api`: `GET /auth/google` (masuk dengan Google), `POST /inbound/email/<token>` (webhook email masuk, JSON generik `{ from, subject, text, attachments: [{ filename, contentType, content(base64) }] }` atau format Postmark), `GET /feed/<token>/<tabel>.csv|json` dan `/feed/<token>/report/<kunci>.json` (filter `from`, `to`, `asOf`).
 
 Aturan yang ditegakkan server: penggajian & data karyawan hanya admin; persetujuan tagihan dan persetujuan/penolakan klaim hanya admin; klaim harus disetujui sebelum dibayar dan tidak dapat diubah setelah disetujui. API key tidak dapat mengakses pengguna, audit, cadangan, pengaturan perusahaan, atau pengaturan email.
 
@@ -216,3 +249,10 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Deteksi anomali** memakai aturan statistik sederhana (median/simpangan baku riwayat, rata-rata 6 bulan) sehingga dapat menghasilkan temuan yang ternyata wajar; tandai "wajar" agar tidak muncul lagi.
 - **Kalender pajak** mengikuti ketentuan umum tenggat (PMK 81/2024); periksa kembali bila ada perubahan peraturan atau libur nasional tambahan (diatur di Pengaturan HR).
 - **Lot/kedaluwarsa** dialokasikan FEFO (stok keluar mengambil lot paling cepat kedaluwarsa); produksi dan biaya pendaratan memperbarui HPP rata-rata produk.
+- **Portal akuntan**: akuntan tetap terikat pada perusahaannya sendiri; saat membuka klien, perannya mengikuti peran yang diberikan klien (standar/hanya-lihat/admin). Pindah perusahaan ditolak bila masih ada perubahan offline yang belum terkirim.
+- **Masuk dengan Google** memeriksa `aud`, `iss`, `exp`, nonce, dan `email_verified`; tidak membuat akun baru. Tautan Google dapat diputus di Keamanan & perangkat.
+- **Web Push** hanya bekerja di HTTPS (atau `localhost`) dan di browser yang mendukung; di iPhone/iPad aplikasi perlu dipasang ke layar utama (iOS 16.4+).
+- **Kotak masuk dokumen** memerlukan layanan email masuk (Postmark, Mailgun Routes, Cloudflare Email Workers, dll.) yang meneruskan email ke webhook. Alamat dan URL webhook bersifat rahasia; buat ulang bila bocor.
+- **Feed data** memakai token di URL (setara password baca-saja) dan tunduk pada pembatasan IP perusahaan; Power BI Service yang menyegarkan dari cloud perlu IP-nya diizinkan bila pembatasan aktif.
+- **PPh Final UMKM, nota retur, dan faktur masukan Coretax**: format impor/ekspor mengikuti struktur Coretax yang diketahui; periksa kembali dengan versi DJP yang berlaku.
+- **Simulasi arus kas** adalah alat perencanaan berbasis jatuh tempo dan rata-rata 90 hari, bukan prediksi pasti.
