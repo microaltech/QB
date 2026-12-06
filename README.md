@@ -1,0 +1,295 @@
+# BukuKas — Aplikasi Akuntansi Online
+
+Aplikasi pembukuan berbasis web bergaya *QuickBooks Online*: double-entry, Bahasa Indonesia, mata uang Rupiah, PPN, dengan **backend database dan login multi-pengguna**.
+
+## Menjalankan (mode server, multi-pengguna)
+
+Butuh **Node.js 22.5+**. Server memakai `node:http` dan SQLite bawaan Node (`node:sqlite`). Satu-satunya paket npm, `@anthropic-ai/sdk`, bersifat opsional dan hanya dipakai Asisten AI (`npm install` untuk memasangnya).
+
+```bash
+npm start                 # http://localhost:3000
+npm test                  # tes API
+```
+
+Buka `http://localhost:3000`, klik **Daftarkan perusahaan**. Akun pertama menjadi **Admin**, dan Anda bisa memilih untuk mengisi data contoh. Admin menambah anggota tim di **Pengaturan → Pengguna & peran**.
+
+| Variabel lingkungan | Default | Keterangan |
+|---|---|---|
+| `PORT` | `3000` | Port HTTP |
+| `DB_FILE` | `data/bukukas.db` | Lokasi file database SQLite (cadangkan file ini) |
+| `COOKIE_SECURE` | — | Set `1` bila dijalankan di balik HTTPS (cookie sesi `Secure`) |
+| `ANTHROPIC_API_KEY` | — | Kunci Claude API untuk Asisten AI (tanya-jawab keuangan & baca struk). Tanpa ini fitur AI nonaktif; kunci hanya dipakai server |
+| `AI_MODEL` | `claude-opus-5-5` | Model Claude yang dipakai Asisten AI |
+| `AI_PER_HOUR` | `120` | Batas permintaan AI per perusahaan per jam |
+| `PUBLIC_URL` | — | Alamat publik aplikasi (mis. `https://buku.perusahaan.co.id`) untuk tautan di email dan alamat kembali/callback pembayaran online (Xendit/Midtrans harus dapat menjangkau `https://…/api/pay/callback/<penyedia>`); bila kosong diambil dari alamat yang dipakai pengguna |
+| `TRUST_PROXY` | — | Set `1` bila di balik reverse proxy, agar IP klien dibaca dari `X-Forwarded-For` (dipakai pembatasan IP & daftar sesi). Jangan diaktifkan tanpa proxy |
+| `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` | — | Aktifkan "Masuk dengan Google" (OAuth client tipe *Web application*, redirect URI `https://…/auth/google/callback`). Hanya akun yang emailnya sudah terdaftar di BukuKas yang bisa masuk. Client yang sama dipakai untuk **cadangan ke Google Drive**: tambahkan juga redirect URI `https://…/cloud/gdrive/callback` dan aktifkan Google Drive API (cakupan `drive.file`) |
+| `INBOUND_EMAIL_DOMAIN` | — | Domain email masuk untuk kotak masuk dokumen (mis. `masuk.perusahaan.co.id`); layanan email masuk meneruskan email ke `POST /inbound/email/<token>` |
+| `PUSH_SUBJECT` | `PUBLIC_URL` |  Kontak VAPID untuk Web Push (`mailto:` atau URL). Kunci VAPID dibuat otomatis dan disimpan di database |
+
+Untuk produksi, jalankan di balik reverse proxy HTTPS (mis. Nginx/Caddy). Server membuat **cadangan otomatis harian** (14 terakhir disimpan) di dalam database; aktifkan juga **Cadangan cloud** (Pengaturan › Cadangan cloud) agar salinan terenkripsi tersimpan di luar server, atau salin `data/bukukas.db` ke tempat lain secara berkala.
+
+### Mode lokal (tanpa server)
+
+Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi seperti versi satu pengguna: data disimpan di `localStorage` browser dan langsung memuat data contoh.
+
+## Multi-pengguna
+
+- **Login** dengan email & password (hash *scrypt*), sesi cookie `HttpOnly` + `SameSite=Lax` berlaku 30 hari, pembatasan percobaan login (10 kali gagal / 15 menit).
+- **Peran**:
+  - *Admin*: akses penuh, kelola pengguna, pengaturan perusahaan, impor/reset data, riwayat aktivitas.
+  - *Standar*: membuat & mengubah transaksi, pelanggan, pemasok, produk, akun.
+  - *Hanya lihat*: membaca data & laporan. Tombol ubah disembunyikan, dan server menolak penulisan.
+- **Banyak perusahaan** dalam satu server; data tiap perusahaan terisolasi.
+- **Sinkronisasi otomatis**: perubahan dari pengguna lain muncul dalam ±10 detik (dan saat tab kembali aktif).
+- **Deteksi konflik**: bila dua orang mengubah data yang sama, penyimpanan kedua ditolak dengan pesan siapa yang mengubah, lalu data terbaru dimuat.
+- **Penomoran aman**: bila dua orang membuat faktur dengan nomor sama bersamaan, server memberi nomor berikutnya yang kosong.
+- **Integritas**: faktur/tagihan yang sudah punya pembayaran atau nota kredit tidak bisa dihapus; akun sistem tidak bisa dihapus.
+- **Tutup buku**: transaksi bertanggal sampai tanggal tutup buku dikunci di server; hanya admin yang bisa mengubahnya, dengan password tutup buku bila diatur.
+- **Riwayat aktivitas (audit log)**: siapa membuat/mengubah/menghapus apa dan kapan, termasuk login & perubahan pengguna.
+- Admin dapat menonaktifkan pengguna (sesinya langsung dicabut) atau mereset password; selalu harus ada minimal satu admin aktif.
+
+## Fitur
+
+| Modul | Isi |
+|---|---|
+| **Dasbor** | Laba rugi, faktur & tagihan belum dibayar, saldo bank, grafik pendapatan vs beban 6 bulan, rincian beban, transaksi terbaru |
+| **Penjualan** | Faktur (diskon, PPN, syarat pembayaran, cetak/PDF), Kuitansi penjualan, Terima pembayaran (parsial/multi-faktur), status otomatis (lunas, jatuh tempo, sebagian) |
+| **Pelanggan / Pemasok** | Daftar, saldo terbuka & jatuh tempo, halaman detail dengan riwayat transaksi |
+| **Produk & Layanan** | Persediaan (stok dilacak, HPP otomatis), non-persediaan, jasa; nilai stok & peringatan stok menipis |
+| **Pengeluaran** | Pengeluaran langsung, Tagihan pemasok, Pembayaran tagihan, pembelian barang menambah stok |
+| **Perbankan** | Kartu saldo tiap akun bank/kartu kredit, register dengan saldo berjalan & status rekonsiliasi (R/C), setoran, transfer |
+| **Impor mutasi CSV** | Ekspor CSV dari bank mana pun (KlikBCA, Livin', BRImo, BNI, dll.): pemisah, baris header, kolom, format tanggal & angka ditebak otomatis dan bisa diubah; mendukung kolom Debet/Kredit terpisah, satu kolom bertanda, atau penanda DB/CR; mutasi duplikat otomatis dilewati |
+| **Untuk ditinjau** | Tiap mutasi diberi saran: cocok dengan transaksi yang sudah ada (jumlah sama, ±10 hari), pelunasan faktur/tagihan terbuka, aturan bank, atau kategori dari riwayat. Terima satu per satu atau massal, abaikan, atau batalkan kembali |
+| **Aturan bank** | "Jika keterangan mengandung … → kategori/penerima", per arah (masuk/keluar) dan per akun |
+| **Rekonsiliasi** | Isi saldo & tanggal rekening koran, centang transaksi (yang sudah cocok dengan mutasi otomatis tercentang), selisih dihitung langsung; simpan untuk nanti, selesai dengan/ tanpa jurnal penyesuaian, laporan rekonsiliasi siap cetak, riwayat & batalkan rekonsiliasi terakhir, peringatan bila transaksi yang sudah direkonsiliasi diubah/dihapus |
+| **Akuntansi** | Bagan akun (16 tipe akun), register per akun, Jurnal umum (wajib seimbang), ringkasan PPN per masa |
+| **Laporan** | Laba Rugi (total & per bulan), Neraca, Arus Kas, Umur Piutang/Utang, Faktur terbuka, Tagihan belum dibayar, Saldo pelanggan, Penjualan per pelanggan/produk, Nilai persediaan, Beban per pemasok/kategori, Neraca Saldo, Buku Besar, Jurnal, Daftar Transaksi — semua bisa dicetak/PDF dan diekspor CSV |
+| **Penawaran** | Estimasi harga dengan masa berlaku & status (menunggu, diterima, ditolak), diubah menjadi faktur dengan satu klik |
+| **Nota kredit & uang muka** | Retur/potongan penjualan (stok kembali), diterapkan ke faktur; pembayaran lebih atau uang muka pelanggan tersimpan sebagai kredit; nota kredit pemasok untuk retur pembelian |
+| **Pesanan pembelian** | PO ke pemasok (cetak/email), status terbuka/ditutup, diubah menjadi tagihan; laporan PO terbuka |
+| **Transaksi berulang** | Templat faktur, kuitansi, tagihan, pengeluaran, setoran, transfer, jurnal: harian/mingguan/bulanan/tahunan, otomatis dibuat atau sebagai pengingat, tanggal berakhir / jumlah kali |
+| **Anggaran** | Anggaran 12 bulan per akun pendapatan/beban, laporan Anggaran vs Realisasi |
+| **Lampiran** | Foto struk, PDF faktur pemasok, dll. pada setiap transaksi (seret & lepas; maks. 10 MB di server) |
+| **Proyek & lokasi** | Tandai transaksi per proyek dan/atau cabang; Laba Rugi per proyek dan per lokasi |
+| **Pajak Indonesia** | PPN Keluaran vs Masukan per masa (kurang/lebih bayar), PPh 23 / 4(2) / 21 yang dipotong atas pembelian (utang PPh) maupun dipotong pelanggan (PPh dibayar di muka), rentang NSFP & nomor faktur pajak otomatis, ekspor CSV faktur pajak |
+| **Multi mata uang** | Mata uang & kurs di pengaturan, faktur/tagihan dalam USD, SGD, dll.; posting dalam Rupiah dengan laba/rugi selisih kurs terealisasi |
+| **Aset tetap** | Daftar aset, metode garis lurus atau saldo menurun ganda, jadwal penyusutan, jurnal penyusutan bulanan otomatis, pelepasan/penjualan aset dengan laba/rugi |
+| **Tutup buku** | Kunci periode sampai tanggal tertentu, password opsional untuk perubahan oleh admin |
+| **Email & tautan pembayaran** | Kirim faktur, penawaran, nota kredit, PO lewat SMTP sendiri; email berisi tombol ke halaman faktur online beserta cara pembayaran; pengingat jatuh tempo manual atau otomatis (hari ke-N setelah jatuh tempo); riwayat pengiriman |
+| **Cadangan** | Cadangan otomatis harian & manual di server, unduh, pulihkan (dengan cadangan otomatis sebelum memulihkan/impor); ekspor/impor JSON |
+| **Pesanan penjualan & surat jalan** | Sales order dari penawaran atau langsung, pengiriman sebagian dengan surat jalan (cetak tanpa harga, 3 kolom tanda tangan), progres dikirim/difakturkan per baris, faktur dari pesanan atau surat jalan tanpa mengurangi stok dua kali |
+| **Persediaan multi-gudang** | Gudang, stok per gudang, transfer antar-gudang, stok opname dengan lembar hitung & jurnal selisih, titik pesan ulang → buat PO, kartu stok, laporan stok per gudang & stok menipis |
+| **Paket / rakitan** | Produk paket berisi beberapa komponen; penjualan paket mengurangi stok komponen, ketersediaan paket dihitung otomatis |
+| **Kasir (POS)** | Layar kasir dengan pencarian/scan SKU, keranjang, uang diterima & kembalian, struk 58 mm; tersimpan sebagai kuitansi penjualan |
+| **Penggajian** | Data karyawan (PTKP, BPJS, rekening), proses gaji bulanan: BPJS Kesehatan, JHT, JKK, JKM, JP (tarif & batas upah dapat diubah), PPh 21 TER PP 58/2023 Januari–November dan perhitungan setahun Pasal 17 di Desember (termasuk saldo awal penghasilan sebelum memakai BukuKas), slip gaji cetak/email, jurnal otomatis, laporan rekap gaji & BPJS |
+| **Klaim biaya karyawan** | Draf → diajukan → disetujui/ditolak (admin) → dibayar, lampiran struk, utang reimbursement |
+| **Persetujuan tagihan** | Tagihan di atas batas nominal harus disetujui admin sebelum dibayar |
+| **Waktu kerja & biaya ditagihkan ulang** | Catat jam kerja per pelanggan/proyek, tandai pengeluaran/tagihan sebagai dapat ditagihkan (dengan markup), lalu tambahkan ke faktur dengan satu klik |
+| **Laporan rekening pelanggan** | Statement per periode dengan saldo berjalan & umur piutang; cetak, email satu per satu atau massal |
+| **Tampilan dokumen** | Tata letak klasik/modern/ringkas, warna aksen, logo, tanda tangan/stempel, catatan kaki |
+| **Coretax e-Faktur** | Ekspor XML impor Faktur Pajak Keluaran untuk Coretax DJP (DPP nilai lain 11/12 untuk PPN 12%) |
+| **Koreksi fiskal & PPh Badan** | Aturan koreksi per akun, koreksi manual, kompensasi kerugian, Pasal 31E / tarif umum / PP 55 (0,5%), kredit pajak, PPh 29 & estimasi PPh 25 |
+| **Proyeksi arus kas** | 30/60/90 hari dari piutang & utang jatuh tempo serta transaksi berulang, grafik saldo mingguan |
+| **Laporan pembanding & Excel** | Laba Rugi dan Neraca dibandingkan periode sebelumnya / tahun lalu (selisih & %), ekspor .xlsx, laporan terjadwal dikirim via email (harian/mingguan/bulanan) |
+| **Impor data** | Pelanggan, pemasok, produk, saldo awal akun, faktur & tagihan belum lunas dari .xlsx/.csv dengan pencocokan kolom otomatis dan templat |
+| **Keamanan & jejak** | Verifikasi dua langkah (TOTP, aplikasi autentikator), riwayat perubahan per dokumen dengan perbandingan sebelum/sesudah |
+| **Pembayaran online** | Tombol *Bayar sekarang* di tautan faktur lewat Xendit (Invoice) atau Midtrans (Snap) — QRIS, virtual account, e-wallet; callback terverifikasi otomatis mencatat pembayaran |
+| **Integrasi** | API key (Bearer), webhook keluar bertanda tangan HMAC-SHA256, endpoint impor pesanan marketplace (idempoten per `externalId`, cocok SKU, potongan marketplace sebagai beban) |
+| **Aplikasi (PWA)** | Dapat dipasang di ponsel/desktop, tombol *Foto struk* langsung dari kamera membuat pengeluaran dengan lampiran |
+| **Hak akses per modul** | Peran siap pakai (kasir, sales, pembelian, HR, staf akuntansi) atau kustom: tidak ada / lihat / ubah untuk tiap modul; ditegakkan di server dan menu |
+| **Keamanan login** | 2FA dengan kode QR dan 10 kode cadangan sekali pakai |
+| **Pajak karyawan** | e-Bupot PPh 21 (XML), rekap iuran BPJS, bukti potong 1721-A1 |
+| **Barcode** | Label barcode/QR produk siap cetak, pindai dengan kamera di kasir dan stok opname |
+| **Portal pelanggan** | Tautan pribadi per pelanggan: daftar faktur, bayar online, setujui penawaran; dapat dikirim lewat WhatsApp/email |
+| **Harga & promo** | Daftar harga per pelanggan, harga bertingkat per kuantitas, promo diskon berjangka |
+| **Komisi sales** | Sales per pelanggan/faktur, persentase komisi, laporan komisi, isi otomatis ke penggajian |
+| **Uang muka (DP)** | Faktur DP dari pesanan penjualan dicatat ke Uang Muka Pelanggan dan dipotong otomatis di faktur pelunasan |
+| **Penerimaan barang & 3-way match** | Penerimaan barang dari PO (akun Barang Diterima Belum Ditagih), tagihan dari penerimaan, laporan PO–penerimaan–tagihan |
+| **Lot, seri & kedaluwarsa** | Pelacakan lot/seri per produk, saldo per lot (FEFO), laporan mendekati kedaluwarsa |
+| **Produksi (BOM)** | Resep bahan per produk jadi + biaya overhead, perintah produksi mengurangi bahan dan menambah stok jadi |
+| **Biaya pendaratan** | Ongkir, bea masuk, dll. dialokasikan ke penerimaan barang (nilai/kuantitas) dan menaikkan HPP |
+| **Profitabilitas & rasio** | Laba per produk & per pelanggan, rasio likuiditas, profitabilitas, aktivitas, solvabilitas |
+| **Kas kecil & kasbon** | Kas kecil sistem imprest (plafon, isi ulang), kasbon karyawan dengan potongan cicilan otomatis dari gaji |
+| **Bank feed** | `POST /api/bank-feed/:akun` untuk agregator mutasi (API key), tanpa duplikat per `externalId` |
+| **Multi-perusahaan** | Perusahaan induk mengundang anak perusahaan; laporan konsolidasi Laba Rugi & Neraca dengan eliminasi akun antar-perusahaan |
+| **Antar-perusahaan otomatis** | Pelanggan/pemasok ditautkan ke perusahaan grup: faktur otomatis menjadi tagihan di perusahaan lawan, pembayarannya menjadi penerimaan di perusahaan asal; dieliminasi otomatis saat konsolidasi, dengan rekonsiliasi saldo antar-perusahaan |
+| **Revaluasi kurs** | Piutang & utang valas terbuka dinilai ulang dengan kurs akhir periode; jurnal laba/rugi kurs belum terealisasi dibalik otomatis hari berikutnya; laporan Eksposur Valas |
+| **Kalender pajak** | Tenggat setor & lapor PPh 21/23/4(2)/25, PPN, BPJS, SPT Tahunan, 1721-A1 (bergeser dari akhir pekan/libur), perkiraan jumlah dari buku besar, tandai selesai, ekspor .ics, pengingat email ke admin |
+| **Migrasi data** | Panduan langkah demi langkah dari Accurate, Jurnal.id, dan QuickBooks Online: pemetaan kolom & tipe akun otomatis, format tanggal/angka per aplikasi, pemeriksaan saldo hasil migrasi |
+| **Dasbor yang dapat diatur** | Pilih, urutkan, dan atur lebar kartu (per pengguna): laba rugi, faktur, tagihan, grafik, bank, beban, transaksi terbaru, anomali, tenggat pajak, pelanggan teratas, posisi kas, dan laporan kustom |
+| **Laporan kustom** | Sumber data buku besar / baris penjualan / baris pembelian; baris per akun, tipe akun, pihak, jenis transaksi, produk, proyek, lokasi, atau waktu; kolom per bulan/kuartal/tahun; ukuran jumlah, kuantitas, hitungan, debit/kredit; filter akun, jenis, teks, nilai minimum. Tersimpan di katalog laporan, dapat diekspor, dijadwalkan, dan disematkan ke dasbor |
+| **Deteksi anomali** | Kemungkinan tagihan/pengeluaran ganda, nomor dokumen ganda atau terlewat, nilai menyimpang dari riwayat pemasok, lonjakan beban per akun, pembayaran besar ke pemasok baru, penjualan di bawah HPP, tanggal di masa depan, saldo kas negatif; tandai wajar, laporan, dan "Jelaskan dengan AI" |
+| **Saran kategori AI** | Tombol *Saran AI* di Perbankan › Untuk ditinjau: asisten AI menebak akun & pihak untuk mutasi yang belum punya saran, belajar dari mutasi yang sudah dikategorikan; hasil tetap ditinjau sebelum diterima |
+| **Ringkasan bulanan pemilik** | Setiap awal bulan (tanggal dapat diatur) server mengirim ringkasan bulan lalu lewat email dan/atau WhatsApp: pendapatan, beban, laba vs bulan lalu, kas, piutang/utang, pelanggan & beban terbesar, tenggat pajak, anomali, plus paragraf analisis AI opsional |
+| **Asisten AI** | Tanya-jawab tentang pembukuan dalam bahasa sehari-hari (Claude memakai alat baca-saja: laporan, saldo akun, transaksi, piutang/utang, stok) dan *Isi dari foto struk* yang membaca struk/nota menjadi draf pengeluaran; hormati hak akses pengguna |
+| **WhatsApp** | Kirim faktur, penawaran, kuitansi, dan pengingat piutang lewat WhatsApp Business Cloud API (teks atau template), atau lewat wa.me bila belum diatur |
+| **Offline penuh** | Mode server tetap bisa dibuka tanpa koneksi dari salinan data di perangkat; perubahan masuk antrean dan dikirim otomatis saat tersambung, konflik disimpan untuk ditinjau |
+| **English & dokumen dwibahasa** | Antarmuka bahasa Inggris (tombol ID/EN di sidebar) dan dokumen Indonesia, English, atau dwibahasa (Pengaturan › Tampilan dokumen) |
+| **PPh Final UMKM** | PP 55/2022: tarif 0,5% dari omzet bruto bulanan, batas omzet tidak kena pajak Rp 500 juta (orang pribadi), batas waktu pemakaian tarif, kertas kerja, jurnal, dan pencatatan setoran (NTPN) |
+| **Amortisasi** | Biaya dibayar di muka & pendapatan diterima di muka diamortisasi otomatis per bulan dengan jadwal dan jurnal |
+| **Checklist tutup buku** | Daftar periksa akhir bulan (rekonsiliasi, penyusutan, amortisasi, revaluasi, pajak, tinjauan anomali) dengan status otomatis dan kunci periode |
+| **Nota retur & faktur masukan** | Nota retur/pembatalan penjualan & pembelian, impor faktur pajak masukan dari Coretax dan pencocokan dengan tagihan |
+| **Multi-satuan** | Satuan dasar + satuan beli/jual dengan faktor konversi (mis. dus = 24 pcs) di semua dokumen dan stok |
+| **MRP** | Kebutuhan bahan dari pesanan & rencana produksi berdasarkan BOM, stok, dan pesanan terbuka; buat permintaan pembelian dari kekurangan |
+| **Permintaan pembelian & RFQ** | Permintaan pembelian → persetujuan → permintaan penawaran ke beberapa pemasok → bandingkan → PO |
+| **Hitung stok dengan pemindai** | Stok opname memakai kamera ponsel atau pemindai barcode |
+| **Shift kasir POS** | Buka/tutup shift dengan modal awal, setoran & penarikan kas, rekap per metode bayar, selisih kas |
+| **Poin, voucher & kartu hadiah** | Poin loyalitas per pelanggan, voucher diskon dengan syarat, kartu hadiah dengan saldo (kewajiban) |
+| **Cicilan & denda** | Jadwal cicilan per faktur dan denda keterlambatan otomatis (sejak tanggal aktivasi, tanpa menagih ulang periode yang sudah didenda) |
+| **Anggaran proyek & % selesai** | Anggaran biaya per proyek, nilai kontrak, pengakuan pendapatan metode persentase penyelesaian dengan jurnal |
+| **Portal akuntan** | Admin membuat kode undangan sekali pakai (berlaku 7 hari); akuntan memakai akunnya sendiri untuk membuka buku semua klien dari satu login, dengan ringkasan per klien (kas, piutang lewat tempo, tagihan jatuh tempo, mutasi belum ditinjau, tenggat pajak, status tutup buku). Perubahan tercatat atas nama akuntan dan akses dapat dicabut |
+| **Keamanan & perangkat** | Masuk dengan Google (OIDC, tetap meminta 2FA bila aktif), daftar perangkat yang sedang masuk & keluarkan dari jarak jauh, pembatasan alamat IP/CIDR per perusahaan (dengan pengaman agar admin tidak mengunci dirinya sendiri) |
+| **Notifikasi push** | Web Push ke ponsel/desktop untuk persetujuan yang menunggu, pembayaran pelanggan, dan dokumen baru di kotak masuk; dipilih per topik per perangkat |
+| **Kotak masuk dokumen** | Alamat email khusus per perusahaan; lampiran email (PDF, gambar, CSV, Excel) masuk ke daftar untuk dijadikan tagihan/pengeluaran (terlampir otomatis) atau dibaca AI |
+| **Feed data** | URL baca-saja CSV/JSON (transaksi, buku besar, baris penjualan/pembelian, neraca saldo, master data, laporan) untuk Excel Power Query, Google Sheets `IMPORTDATA`, dan Power BI; tanpa data gaji |
+| **Simulasi arus kas** | "Bagaimana jika": pelanggan bayar lebih lambat, % piutang tertagih, tunda bayar pemasok, perubahan penjualan/biaya, item sekali/bulanan (pinjaman, rekrutmen); grafik dasar vs skenario, saldo terendah, minggu di bawah kas minimum, skenario tersimpan |
+| **Pipeline penjualan (CRM)** | Peluang per tahap dengan nilai, peluang menang, pemilik, dan tindak lanjut; perkiraan tertimbang & rasio menang; ubah menjadi penawaran/faktur |
+| **Tanda tangan elektronik** | Tautan tanda tangan untuk penawaran, pesanan, dan kontrak dari ponsel; sertifikat berisi waktu, IP, perangkat, gambar tanda tangan, dan sidik jari SHA-256 dokumen |
+| **Impor pesanan marketplace** | File ekspor Shopee, Tokopedia, TikTok Shop, Lazada → kuitansi penjualan ke akun saldo marketplace, stok berkurang, biaya admin dijurnal; pesanan batal dilewati dan tidak diimpor ganda |
+| **Perintah kerja servis** | Penerimaan unit servis, keluhan, teknisi, suku cadang & jam kerja, lalu ditagihkan menjadi faktur |
+| **Pinjaman bank & leasing** | Jadwal angsuran anuitas/flat/pokok tetap/bunga saja, jurnal pencairan & angsuran otomatis, reklasifikasi bagian lancar yang dibalik otomatis |
+| **Sewa PSAK 73** | Aset hak guna & liabilitas sewa sebesar nilai kini, penyusutan dan bunga bulanan otomatis |
+| **Deposito & giro mundur** | Penempatan deposito, bunga bersih PPh final, ARO; giro masuk/keluar sebagai pelunasan, cair, atau ditolak (faktur/tagihan terbuka kembali) |
+| **Alokasi biaya** | Biaya bersama dibagi ke proyek/lokasi dengan persentase tetap atau proporsional pendapatan/biaya langsung |
+| **SPT Masa PPN & SPT 1771 (draf)** | Ringkasan PPN per masa dengan kompensasi lebih bayar, lampiran A2/B2, ekspor CSV; draf SPT Tahunan PPh Badan dari pembukuan & koreksi fiskal, daftar pemegang saham, lampiran penyusutan |
+| **e-Meterai** | Menandai dokumen yang terutang bea meterai (> Rp 5 juta), mencatat nomor seri e-Meterai yang dibubuhkan di portal distributor beserta jurnal biayanya, dan menampilkannya pada cetakan |
+| **SAK EMKM, ISAK 35 & zakat** | Laporan posisi keuangan, laba rugi, dan CaLK SAK EMKM; laporan yayasan ISAK 35 (aset neto dengan/tanpa pembatasan); kalkulator zakat perusahaan metode aset lancar neto dan pencatatan pembayarannya |
+| **Paket audit** | Daftar dokumen PBC dengan PIC & tenggat, kertas kerja saldo (lead schedule) dengan uji kecocokan dan paraf disiapkan/direviu, sampling acak/MUS/nilai terbesar yang dapat diulang (seed), ekspor Excel |
+| **Aturan otomatisasi** | Jika–maka saat data disimpan atau harian: kondisi pada kolom/total/sisa/hari lewat tempo → notifikasi, email, tandai dokumen, ubah kolom, atau webhook HTTPS; uji aturan dan log |
+| **Kepatuhan UU PDP** | Permintaan subjek data (akses, koreksi, hapus, cabut persetujuan) dengan tenggat, catatan persetujuan, anonimisasi + pembersihan riwayat di server, ekspor data subjek, retensi, catatan insiden, dan catatan pemrosesan (ROPA) |
+| **Cadangan cloud terenkripsi** | Cadangan harian/mingguan ke Google Drive atau S3-kompatibel (AWS S3, Cloudflare R2, Wasabi, MinIO, dll.), dienkripsi AES-256-GCM dengan frasa sandi (scrypt) sebelum dikirim, retensi N salinan, periksa & pulihkan (cuplikan otomatis dibuat sebelum pemulihan) |
+| **Sewa aset** | Aset tetap ditandai sebagai unit sewa dengan tarif harian/mingguan/bulanan; jadwal pemesanan tanpa bentrok (kalender), serah terima dengan uang jaminan (liabilitas), pengembalian dengan denda keterlambatan & biaya kerusakan menjadi faktur, jaminan dipotong atau dikembalikan, utilisasi & imbal per unit |
+| **Rolling forecast** | Proyeksi laba rugi 12 bulan yang selalu bergulir dari aktual: metode per akun (rata-rata 3/6 bulan, tren linear, bulan sama tahun lalu, nol), pertumbuhan %, ubah sel manual, simpan versi dan bandingkan dengan aktual (MAPE), ekspor Excel |
+| **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
+
+Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
+
+## Struktur kode
+
+```
+server/server.js      server HTTP: API REST + file statis
+server/db.js          skema SQLite (companies, users, sessions, records, audit)
+server/auth.js        hash password, sesi, pembatas login
+server/mail.js        klien SMTP tanpa dependensi (STARTTLS/SSL, AUTH, MIME UTF-8)
+server/render.js      HTML email & halaman faktur publik
+server/reportvm.js    menjalankan mesin laporan klien di server (laporan terjadwal, alat Asisten AI)
+server/ai.js          Asisten AI (Claude API): baca struk ke JSON terstruktur, tanya-jawab dengan alat baca-saja
+server/extras.js      portal akuntan, login Google, sesi & pembatasan IP, Web Push (VAPID, aes128gcm), kotak masuk email, feed data
+server/more.js        tanda tangan elektronik (halaman publik /sign/<token> & sertifikat)
+server/automate.js    mesin aturan otomatisasi (saat simpan & harian), pembersihan jejak data pribadi (UU PDP)
+server/cloud.js       cadangan cloud: enkripsi AES-256-GCM, AWS SigV4 (S3), Google Drive, jadwal & pemulihan
+test/*.test.js        tes API (node:test), termasuk server SMTP palsu
+index.html            kerangka aplikasi
+css/app.css           gaya
+js/util.js            format uang/tanggal, periode, CSV
+js/i18n.js            kamus English + penerjemah DOM, label dokumen dwibahasa
+js/perms.js           hak akses per modul (dipakai browser & server)
+js/offline.js         salinan data IndexedDB, antrean perubahan offline
+js/store.js           model data, perhitungan dokumen, buku besar (posting double-entry)
+js/biz.js             gaji (BPJS, PPh 21), stok per gudang & paket, registri ekstensi formulir/laporan
+js/seed.js            bagan akun standar & generator data contoh
+js/api.js             klien API, sinkronisasi, layar login, mode lokal/server
+js/bank.js            parser CSV mutasi, pencocokan, aturan, status rekonsiliasi
+js/ui.js              modal, toast, tabel, router hash
+js/engine.js          transaksi berulang, penyusutan aset, anggaran, kelas, NSFP, tutup buku
+js/forms.js           formulir transaksi & master data, cetak dokumen
+js/comms.js           kirim email, tautan pembayaran, pengingat
+js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, laporan, pengaturan,
+                      payroll, inventory, orders [SO, surat jalan, POS, statement], tools [Coretax,
+                      fiskal, proyeksi kas, impor, integrasi, 2FA, riwayat], access, sales2 [harga, komisi,
+                      DP, portal], inventory2 [GRN, lot, BOM, landed cost], finance2 [rasio, kas kecil,
+                      kasbon, konsolidasi], ai, wa, close [Q], procure [R],
+                      retail & progress [S], connect [T: akuntan, keamanan, inbox, feed, simulasi kas],
+                      crm [U], treasury [V], taxforms [W], audit [X: audit, otomatisasi, PDP],
+                      cloudbk, rental, forecast [Y])
+manifest.webmanifest, sw.js, icon.svg   PWA
+js/app.js             navigasi, menu +Baru, pencarian, event global
+```
+
+Setiap transaksi disimpan sebagai dokumen; buku besar dibentuk ulang dari dokumen-dokumen tersebut (`ledger()` di `store.js`), sehingga semua laporan selalu konsisten dan neraca selalu seimbang.
+
+## API
+
+Semua endpoint di bawah `/api`, JSON, memakai cookie sesi.
+
+| Metode | Path | Akses |
+|---|---|---|
+| POST | `/auth/register`, `/auth/login`, `/auth/logout` | publik |
+| GET | `/me` · POST `/me/password` | semua |
+| GET | `/data` (muat penuh), `/sync?since=rev` (perubahan) | semua |
+| PUT / DELETE | `/records/:koleksi/:id` (dengan `baseRev` untuk deteksi konflik) | admin, standar |
+| POST | `/records/bulk` (banyak simpan/hapus dalam satu transaksi atomik) | admin, standar |
+| PUT | `/company` · POST `/company/import` | admin |
+| GET / POST / PATCH | `/users`, `/users/:id` · GET `/audit` | admin |
+| PUT | `/company/closing` (tanggal & password tutup buku) | admin |
+| POST · GET | `/files` · `/files/:id` (lampiran) | admin, standar · semua |
+| POST | `/share` → tautan publik `/p/:token` (tanpa login) | semua |
+| GET / PUT · POST | `/email/settings` · `/email/test` | admin |
+| POST · GET | `/email/send`, `/email/reminders` · `/email/log` | admin, standar |
+| GET / POST · GET · POST · DELETE | `/backups` · `/backups/:id/download` · `/backups/:id/restore` · `/backups/:id` | admin |
+| POST | `/me/2fa/setup`, `/me/2fa/enable`, `/me/2fa/disable` | semua |
+| GET | `/history/:koleksi/:id` (riwayat perubahan dokumen) | semua |
+| POST | `/email/html` (laporan rekening; slip gaji hanya admin) | admin, standar |
+| GET / POST / DELETE | `/integrations/keys`, `/integrations/webhooks` (+ `/:id/test`), GET / PUT `/integrations/gateway` | admin |
+| POST | `/integrations/sales` (pesanan marketplace; dapat dengan `Authorization: Bearer bk_…`) | admin, standar, API key |
+| POST | `/p/:token/pay` (buat tagihan Xendit/Midtrans) · `/pay/callback/xendit`, `/pay/callback/midtrans` | publik (diverifikasi) |
+| GET / POST / DELETE | `/reports/schedules` | admin |
+| POST | `/portal` (buat/ganti tautan portal) · GET `/portal/:token`, POST `/portal/:token/estimates/:id/accept` | akses penjualan · publik (token) |
+| POST | `/bank-feed/:akun` `{ transactions: [{ externalId, date, amount, description, reference }] }` | admin, standar, API key |
+| GET · POST · DELETE · GET | `/group` · `/group/invite`, `/group/join` · `/group/members/:id` · `/group/data` | admin (data hanya admin induk) |
+| GET · POST · POST | `/ai/status` · `/ai/receipt` `{ fileId }` · `/ai/ask` `{ question, history }` | semua (sesuai hak akses modul) |
+| GET · GET / PUT · POST | `/wa/status` · `/wa/settings` · `/wa/send` `{ to, text }` | semua · admin · selain hanya-lihat |
+| POST | `/ai/categorize` `{ lineIds }` (saran kategori mutasi bank) | akses ubah perbankan |
+| POST | `/owner-summary/send` `{ month: "YYYY-MM" }` · `/tax-reminders/run` | admin |
+| GET | `/group/peers` · `/interco/log` | semua · admin |
+| GET · DELETE · POST | `/me/sessions` · `/me/sessions/:id` · `/me/sessions/logout-others` | pengguna sendiri |
+| GET / PUT | `/security` `{ ipAllow: ["1.2.3.4", "10.0.0.0/24"] }` | admin |
+| POST · GET · PATCH · DELETE | `/accountants/invite` · `/accountants` · `/accountants/:id` | admin |
+| POST · GET · POST | `/accountant/join` `{ code }` · `/accountant/clients?stats=1` · `/me/switch` `{ companyId }` | akuntan |
+| GET · POST | `/push/config` · `/push/subscribe` · `/push/unsubscribe` · `/push/test` | semua |
+| GET · POST · GET · PATCH | `/inbox/config` · `/inbox/rotate` · `/inbox` · `/inbox/:id` | sesuai hak akses pengeluaran |
+| GET · POST · DELETE | `/feeds` · `/feeds/:id` | admin |
+| GET · POST · POST | `/esign` · `/esign` `{ coll, id, signerName, signerEmail }` · `/esign/:id/void` | sesuai hak akses modul |
+| GET · POST · POST | `/automations/log` · `/automations/test` `{ rule }` · `/automations/run-daily` | admin |
+| GET · POST | `/pdp/traces?coll=&id=&email=` · `/pdp/purge` `{ coll, id, email }` (hanya catatan yang sudah dianonimkan) | admin |
+| GET · PUT | `/cloud-backup` · `/cloud-backup` `{ provider, enabled, schedule, keep, passphrase, passHint, confirmChange, s3 }` | admin |
+| POST · GET | `/cloud-backup/run` · `/cloud-backup/files` | admin |
+| POST · POST | `/cloud-backup/decrypt-check` `{ name, passphrase }` · `/cloud-backup/restore` `{ name, passphrase, otherCompany }` | admin |
+| POST · POST | `/cloud-backup/gdrive/start` · `/cloud-backup/gdrive/disconnect` | admin |
+
+Tanpa prefiks `/api`: `GET /auth/google` (masuk dengan Google), `GET /sign/<token>` (halaman tanda tangan elektronik), `GET /cloud/gdrive` & `/cloud/gdrive/callback` (menghubungkan Google Drive), `POST /inbound/email/<token>` (webhook email masuk, JSON generik `{ from, subject, text, attachments: [{ filename, contentType, content(base64) }] }` atau format Postmark), `GET /feed/<token>/<tabel>.csv|json` dan `/feed/<token>/report/<kunci>.json` (filter `from`, `to`, `asOf`).
+
+Aturan yang ditegakkan server: penggajian & data karyawan hanya admin; persetujuan tagihan dan persetujuan/penolakan klaim hanya admin; klaim harus disetujui sebelum dibayar dan tidak dapat diubah setelah disetujui. API key tidak dapat mengakses pengguna, audit, cadangan, pengaturan perusahaan, atau pengaturan email.
+
+Webhook dikirim sebagai `POST` JSON `{ event: "invoices.create", coll, id, data, at }` dengan header `X-BukuKas-Event` dan `X-BukuKas-Signature: sha256=<HMAC-SHA256(body, secret)>`.
+
+Perubahan transaksi di periode tertutup mengirim header `X-Close-Override` (password tutup buku, URL-encoded); tanpa itu server menjawab `423`.
+
+Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelanggan, dll. sebagai JSON) dengan nomor revisi per perusahaan. Perhitungan buku besar & laporan tetap dilakukan di browser dari catatan tersebut.
+
+## Catatan fitur lanjutan
+
+- **Asisten AI** memanggil Claude API dari server dengan kunci di `ANTHROPIC_API_KEY`; data perusahaan dikirim ke API hanya sebatas hasil alat yang diminta model (dan gambar struk saat membaca struk). Bila model menolak suatu permintaan, server otomatis mencoba model cadangan. Data gaji disamarkan bagi pengguna tanpa akses gaji, dan transaksi dari modul yang tidak boleh dilihat pengguna disaring dari hasil pencarian. Pengguna tanpa akses Laporan tidak dapat memakai tanya-jawab.
+- **WhatsApp Cloud API**: isi *Phone number ID* dan *access token* permanen dari Meta Business di Pengaturan › Integrasi. Pesan di luar jendela 24 jam memerlukan template yang disetujui Meta; isi nama template dengan satu variabel badan `{{1}}`.
+- **Offline**: salinan data disimpan di IndexedDB perangkat dan dihapus saat keluar. Lampiran, email, AI, dan pengaturan perusahaan memerlukan koneksi.
+- **e-Bupot & 1721-A1**: format XML mengikuti struktur impor e-Bupot; periksa kembali dengan versi aplikasi DJP yang berlaku sebelum diunggah.
+- **Saran kategori AI & ringkasan bulanan** memakai server yang sama dengan Asisten AI (`ANTHROPIC_API_KEY`, batas permintaan per jam per perusahaan). Untuk saran kategori, yang dikirim ke API hanya keterangan/tanggal/jumlah mutasi yang dipilih, daftar nama akun & kontak, dan maksimal 60 contoh mutasi yang sudah dikategorikan. Untuk ringkasan, yang dikirim hanya angka ringkasan bulan itu.
+- **Deteksi anomali** memakai aturan statistik sederhana (median/simpangan baku riwayat, rata-rata 6 bulan) sehingga dapat menghasilkan temuan yang ternyata wajar; tandai "wajar" agar tidak muncul lagi.
+- **Kalender pajak** mengikuti ketentuan umum tenggat (PMK 81/2024); periksa kembali bila ada perubahan peraturan atau libur nasional tambahan (diatur di Pengaturan HR).
+- **Lot/kedaluwarsa** dialokasikan FEFO (stok keluar mengambil lot paling cepat kedaluwarsa); produksi dan biaya pendaratan memperbarui HPP rata-rata produk.
+- **Portal akuntan**: akuntan tetap terikat pada perusahaannya sendiri; saat membuka klien, perannya mengikuti peran yang diberikan klien (standar/hanya-lihat/admin). Pindah perusahaan ditolak bila masih ada perubahan offline yang belum terkirim.
+- **Masuk dengan Google** memeriksa `aud`, `iss`, `exp`, nonce, dan `email_verified`; tidak membuat akun baru. Tautan Google dapat diputus di Keamanan & perangkat.
+- **Web Push** hanya bekerja di HTTPS (atau `localhost`) dan di browser yang mendukung; di iPhone/iPad aplikasi perlu dipasang ke layar utama (iOS 16.4+).
+- **Kotak masuk dokumen** memerlukan layanan email masuk (Postmark, Mailgun Routes, Cloudflare Email Workers, dll.) yang meneruskan email ke webhook. Alamat dan URL webhook bersifat rahasia; buat ulang bila bocor.
+- **Feed data** memakai token di URL (setara password baca-saja) dan tunduk pada pembatasan IP perusahaan; Power BI Service yang menyegarkan dari cloud perlu IP-nya diizinkan bila pembatasan aktif.
+- **PPh Final UMKM, nota retur, dan faktur masukan Coretax**: format impor/ekspor mengikuti struktur Coretax yang diketahui; periksa kembali dengan versi DJP yang berlaku.
+- **Simulasi arus kas** adalah alat perencanaan berbasis jatuh tempo dan rata-rata 90 hari, bukan prediksi pasti.
+- **Tanda tangan elektronik** BukuKas termasuk tanda tangan elektronik *tidak tersertifikasi* (UU ITE Pasal 11, PP 71/2019). Untuk dokumen yang mewajibkan tanda tangan tersertifikasi, gunakan PSrE berinduk Kominfo.
+- **Impor marketplace**: nama kolom file ekspor berbeda antar-platform dan sering berubah; periksa pratinjau sebelum mengimpor.
+- **SPT Masa PPN, SPT 1771, dan e-Meterai** adalah draf/alat bantu dari pembukuan, bukan pelaporan resmi. Isi dan laporkan di Coretax, cocokkan dengan e-Faktur yang diunggah, dan periksa dengan konsultan pajak. e-Meterai harus dibeli dan dibubuhkan melalui distributor resmi; BukuKas hanya mencatat nomor serinya.
+- **Zakat** dihitung dengan metode aset lancar neto; nisab dan kebijakan pengecualian akun sebaiknya dikonfirmasi dengan amil zakat.
+- **Aturan otomatisasi** berjalan di server; perubahan yang dibuat aturan tidak memicu aturan lain (mencegah perulangan), dan aturan harian dijalankan sekali per dokumen. Webhook hanya ke HTTPS.
+- **Fitur UU PDP** adalah alat bantu pencatatan, bukan nasihat hukum. Anonimisasi tidak menghapus transaksi (wajib disimpan untuk keperluan pajak/akuntansi), tetapi menghapus identitas dan versi riwayat lama di server.
+- **Cadangan cloud**: frasa sandi enkripsi disimpan di server agar cadangan terjadwal dapat berjalan (kunci S3 dan token Google juga); siapa pun yang menguasai server dapat membacanya. Simpan salinan frasa sandi di tempat lain — tanpanya cadangan tidak bisa dipulihkan. Google Drive memakai cakupan `drive.file`, sehingga aplikasi hanya melihat berkas yang dibuatnya.
+- **Rolling forecast** adalah proyeksi statistik sederhana dari riwayat buku besar; sesuaikan angka secara manual untuk kejadian yang tidak tercermin di riwayat (kontrak baru, kenaikan harga, musim).

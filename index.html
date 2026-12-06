@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BukuKas · Akuntansi Online</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e7a4f'/%3E%3Ctext x='16' y='22' font-size='16' font-family='Arial' font-weight='700' fill='white' text-anchor='middle'%3EBK%3C/text%3E%3C/svg%3E">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0e7a4f">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <aside id="sidebar">
+    <a class="brand" href="#/dashboard"><span class="logo">BK</span><span>BukuKas</span></a>
+    <button id="btn-new" class="new-btn">+ Baru</button>
+    <nav id="nav"></nav>
+    <div class="lang-switch" data-no-i18n><button data-set-lang="id" title="Bahasa Indonesia">ID</button><button data-set-lang="en" title="English">EN</button></div>
+    <div class="side-foot muted small">Data tersimpan di browser ini</div>
+  </aside>
+  <div id="scrim"></div>
+  <div id="shell">
+    <header id="topbar">
+      <button id="btn-menu" class="icon-btn" aria-label="Menu"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      <div id="company-name" class="company"></div>
+      <div class="search-wrap">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="search" type="search" placeholder="Cari transaksi, pelanggan, pemasok…  ( / )" autocomplete="off">
+        <div id="search-results"></div>
+      </div>
+      <button id="net-state" class="net-state" hidden></button>
+      <div id="user-menu"></div>
+      <a href="#/settings" class="icon-btn" title="Pengaturan"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg></a>
+    </header>
+    <div id="new-menu"></div>
+    <main id="main"></main>
+  </div>
+  <div id="auth"></div>
+  <div id="modals"></div>
+  <div id="toasts"></div>
+  <div id="tip" role="tooltip"></div>
+
+  <script src="js/perms.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/biz.js"></script>
+  <script src="js/seed.js"></script>
+  <script src="js/api.js"></script>
+  <script src="js/offline.js"></script>
+  <script src="js/bank.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/forms.js"></script>
+  <script src="js/comms.js"></script>
+  <script src="js/pages/dashboard.js"></script>
+  <script src="js/pages/sales.js"></script>
+  <script src="js/pages/expenses.js"></script>
+  <script src="js/pages/accounting.js"></script>
+  <script src="js/pages/banking.js"></script>
+  <script src="js/pages/reconcile.js"></script>
+  <script src="js/pages/reports.js"></script>
+  <script src="js/pages/tax.js"></script>
+  <script src="js/pages/planning.js"></script>
+  <script src="js/pages/settings.js"></script>
+  <script src="js/pages/payroll.js"></script>
+  <script src="js/pages/inventory.js"></script>
+  <script src="js/pages/orders.js"></script>
+  <script src="js/pages/tools.js"></script>
+  <script src="js/codes.js"></script>
+  <script src="js/pages/access.js"></script>
+  <script src="js/pages/sales2.js"></script>
+  <script src="js/pages/inventory2.js"></script>
+  <script src="js/pages/finance2.js"></script>
+  <script src="js/pages/ai.js"></script>
+  <script src="js/pages/wa.js"></script>
+  <script src="js/pages/sales3.js"></script>
+  <script src="js/pages/purchase3.js"></script>
+  <script src="js/pages/hr.js"></script>
+  <script src="js/pages/finance3.js"></script>
+  <script src="js/pages/migrate.js"></script>
+  <script src="js/pages/insights.js"></script>
+  <script src="js/pages/close.js"></script>
+  <script src="js/pages/procure.js"></script>
+  <script src="js/pages/retail.js"></script>
+  <script src="js/pages/progress.js"></script>
+  <script src="js/pages/connect.js"></script>
+  <script src="js/pages/crm.js"></script>
+  <script src="js/pages/treasury.js"></script>
+  <script src="js/pages/taxforms.js"></script>
+  <script src="js/pages/audit.js"></script>
+  <script src="js/pages/cloudbk.js"></script>
+  <script src="js/pages/rental.js"></script>
+  <script src="js/pages/forecast.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
