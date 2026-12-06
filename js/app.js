@@ -95,6 +95,9 @@ route('/custom-reports', () => pageCustomReports(), 'reports');
 route('/anomalies', p => pageAnomalies(p), 'reports');
 route('/amortization', p => pageAmortization(p), 'accounting');
 route('/close', p => pageClose(p), 'accounting');
+route('/mrp', p => pageMRP(p), 'inventory');
+route('/count-scan', p => pageCountScan(p), 'inventory');
+route('/requisitions', p => pageRequisitions(p), 'expenses');
 route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 

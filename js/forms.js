@@ -1013,16 +1013,16 @@ function printDocHTML(type, d) {
   const isDN = type === 'delivery';
   let totalsHTML, linesHTML;
   if (isDN) {
-    linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || '')}</b><div>${esc(l.desc || '')}</div></td><td>${esc(getItem(l.itemId)?.sku || '')}</td><td class="num">${_nf.format(l.qty)}</td><td>${esc(getItem(l.itemId)?.unit || '')}</td></tr>`).join('');
+    linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || '')}</b><div>${esc(l.desc || '')}</div></td><td>${esc(getItem(l.itemId)?.sku || '')}</td><td class="num">${_nf.format(l.qty)}</td><td>${esc(l.uom || getItem(l.itemId)?.unit || '')}</td></tr>`).join('');
     totalsHTML = '';
   } else if (isPO) {
     const t = purchaseTotals(d);
-    linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || acctName(l.acct) || '')}</b><div>${esc(l.desc)}</div></td><td class="num">${_nf.format(l.qty)}</td><td class="num">${M(l.rate)}</td><td class="num">${M(l.qty * l.rate)}</td></tr>`).join('');
+    linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || acctName(l.acct) || '')}</b><div>${esc(l.desc)}</div></td><td class="num">${_nf.format(l.qty)}${l.uom ? ' ' + esc(l.uom) : ''}</td><td class="num">${M(l.rate)}</td><td class="num">${M(l.qty * l.rate)}</td></tr>`).join('');
     totalsHTML = `<tr><td>${dl('Subtotal')}</td><td class="num">${M(t.subtotal)}</td></tr>${t.tax ? `<tr><td>${dl('PPN')} (${num(d.taxRate)}%)</td><td class="num">${M(t.tax)}</td></tr>` : ''}<tr class="g"><td>${dl('Total')}</td><td class="num">${M(t.total)}</td></tr>`;
   } else {
     const t = salesTotals(d);
     const paid = type === 'invoice' ? paidOn('invoice', d.id) : type === 'creditMemo' ? sum(d.applied || [], a => a.amount) : t.total;
-    linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || '')}</b><div>${esc(l.desc)}</div></td><td class="num">${_nf.format(l.qty)}</td><td class="num">${M(l.rate)}</td><td class="num">${M(l.qty * l.rate)}</td></tr>`).join('');
+    linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || '')}</b><div>${esc(l.desc)}</div></td><td class="num">${_nf.format(l.qty)}${l.uom ? ' ' + esc(l.uom) : ''}</td><td class="num">${M(l.rate)}</td><td class="num">${M(l.qty * l.rate)}</td></tr>`).join('');
     totalsHTML = `<tr><td>${dl('Subtotal')}</td><td class="num">${M(t.subtotal)}</td></tr>
       ${t.discount ? `<tr><td>${dl('Diskon')} (${num(d.discountPct)}%)</td><td class="num">-${M(t.discount)}</td></tr>` : ''}
       <tr><td>${esc(co.taxName)} (${num(d.taxRate)}%)</td><td class="num">${M(t.tax)}</td></tr>

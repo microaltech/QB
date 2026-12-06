@@ -165,7 +165,7 @@ function pageStockCounts() {
 }
 function openStockCountForm(id, preset = {}) {
   const src = id ? byId('stockAdjustments', id) : null;
-  const a = src ? structuredClone(src) : { number: nextNumber('stockAdjustment'), date: todayISO(), warehouseId: preset.warehouseId || defaultWh(), acct: sysAcct('stock_adj')?.id, lines: [], memo: '' };
+  const a = src ? structuredClone(src) : { number: nextNumber('stockAdjustment'), date: todayISO(), warehouseId: preset.warehouseId || defaultWh(), acct: sysAcct('stock_adj')?.id, lines: [], memo: preset.memo || '' };
   const body = `<form onsubmit="return false"><div class="grid g4">
       ${field('Gudang', `<select class="input" name="warehouseId" ${src ? 'disabled' : ''}>${whOptions(a.warehouseId)}</select>`)}${field('Tanggal hitung', `<input class="input" type="date" name="date" value="${a.date}">`)}
       ${field('No.', `<input class="input" name="number" value="${esc(a.number || '')}">`)}${field('Akun selisih', `<select class="input" name="acct">${acctOptions(a.acct, x => ['cogs', 'expense', 'oe', 'oi'].includes(x.type), null)}</select>`)}</div>
@@ -179,8 +179,8 @@ function openStockCountForm(id, preset = {}) {
     const wh = f.warehouseId.value;
     tb.innerHTML = stockItems().map(it => {
       const own = src ? src.lines.find(l => l.itemId === it.id) : null;
-      const sys = round2(qtyOnHand(it, wh) - (own ? num(own.diff) : 0));
-      return `<tr data-item-row="${it.id}" data-sys="${sys}" data-cost="${own?.cost ?? it.cost}"><td>${esc(it.name)} <span class="muted small">${esc(it.sku || '')}</span></td><td class="num">${_nf.format(sys)}</td><td><input class="input num" type="number" step="any" name="cnt" value="${own ? round2(sys + num(own.diff)) : ''}" placeholder="${_nf.format(sys)}"></td><td class="num" data-diff></td><td class="num" data-dval></td></tr>`;
+      const sys = round2(qtyOnHand(it, wh) - (own ? num(own.diff) : 0)), pre = !src && preset.counts ? preset.counts[it.id] : undefined;
+      return `<tr data-item-row="${it.id}" data-sys="${sys}" data-cost="${own?.cost ?? it.cost}"><td>${esc(it.name)} <span class="muted small">${esc(it.sku || '')}</span></td><td class="num">${_nf.format(sys)}</td><td><input class="input num" type="number" step="any" name="cnt" value="${own ? round2(sys + num(own.diff)) : pre != null ? round2(pre) : ''}" placeholder="${_nf.format(sys)}"></td><td class="num" data-diff></td><td class="num" data-dval></td></tr>`;
     }).join('') || '<tr><td colspan="5" class="empty">Belum ada produk persediaan.</td></tr>';
     recalc();
   };
