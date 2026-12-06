@@ -14,6 +14,9 @@ const ICONS = {
   tax: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  upload: '<path d="M12 15V3M7 8l5-5 5 5M4 21h16"/>',
+  check: '<path d="M5 12l5 5L20 7"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -67,12 +70,12 @@ function openModal({ title, body = '', footer = '', size = 'md', onClose, cls = 
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { const all = $$('#modals .modal-wrap'); if (all.length) all[all.length - 1]._modal.close(); }
 });
-function confirmDialog(msg, { okText = 'Ya', danger = false, title = 'Konfirmasi' } = {}) {
+function confirmDialog(msg, { okText = 'Ya', danger = false, title = 'Konfirmasi', cancelText = 'Batal' } = {}) {
   return new Promise(res => {
     let done = false;
     const m = openModal({
       title, size: 'sm', body: `<p>${msg}</p>`,
-      footer: `<button class="btn" data-close>Batal</button><button class="btn confirm-ok ${danger ? 'danger' : 'primary'}" data-ok>${okText}</button>`,
+      footer: `<button class="btn" data-close>${cancelText}</button><button class="btn confirm-ok ${danger ? 'danger' : 'primary'}" data-ok>${okText}</button>`,
       onClose: () => { if (!done) res(false); }
     });
     $('[data-ok]', m.el).onclick = () => { done = true; m.close(); res(true); };

@@ -39,15 +39,22 @@ const TXN_TYPES = {
   deposit: { label: 'Setoran', prefix: 'DEP-' },
   transfer: { label: 'Transfer', prefix: 'TRF-' },
   journal: { label: 'Jurnal Umum', prefix: 'JU-' },
+  salesOrder: { label: 'Pesanan Penjualan', prefix: 'SO-' },
+  delivery: { label: 'Surat Jalan', prefix: 'SJ-' },
+  stockTransfer: { label: 'Transfer Stok', prefix: 'TS-' },
+  stockAdjustment: { label: 'Stok Opname', prefix: 'OP-' },
+  payrun: { label: 'Penggajian', prefix: 'GJ-' },
+  expenseClaim: { label: 'Klaim Biaya', prefix: 'KB-' },
 };
 const COLLECTION = {
   invoice: 'invoices', salesReceipt: 'salesReceipts', payment: 'payments', creditMemo: 'creditMemos', estimate: 'estimates',
   bill: 'bills', billPayment: 'billPayments', vendorCredit: 'vendorCredits', purchaseOrder: 'purchaseOrders',
-  expense: 'expenses', deposit: 'deposits', transfer: 'transfers', journal: 'journals'
+  expense: 'expenses', deposit: 'deposits', transfer: 'transfers', journal: 'journals',
+  salesOrder: 'salesOrders', delivery: 'deliveries', stockTransfer: 'stockTransfers', stockAdjustment: 'stockAdjustments', payrun: 'payruns', expenseClaim: 'expenseClaims'
 };
 /* Dokumen yang tidak memengaruhi buku besar */
-const NON_POSTING = new Set(['estimate', 'purchaseOrder']);
-const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes'];
+const NON_POSTING = new Set(['estimate', 'purchaseOrder', 'salesOrder', 'delivery', 'stockTransfer']);
+const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries'];
 const PAY_METHODS = ['Transfer Bank', 'Tunai', 'Kartu Kredit', 'Kartu Debit', 'Cek / Giro', 'QRIS', 'E-Wallet'];
 /* Pajak penghasilan yang dipotong (withholding) */
 const PPH_TYPES = {
@@ -67,13 +74,16 @@ let _ledger = null;
 function emptyDB() {
   return {
     version: 1,
-    company: { name: 'Perusahaan Saya', legalName: '', email: '', phone: '', address: '', npwp: '', taxRate: 11, taxName: 'PPN', fiscalStartMonth: 1, defaultTerms: 30, invoiceNote: 'Terima kasih atas kepercayaan Anda.', logoText: '', estimateDays: 14, payInstructions: '', currencies: [], closeDate: '', nsfpPrefix: '', nsfpStart: 0, nsfpEnd: 0 },
+    company: { name: 'Perusahaan Saya', legalName: '', email: '', phone: '', address: '', npwp: '', taxRate: 11, taxName: 'PPN', fiscalStartMonth: 1, defaultTerms: 30, invoiceNote: 'Terima kasih atas kepercayaan Anda.', logoText: '', estimateDays: 14, payInstructions: '', currencies: [], closeDate: '', nsfpPrefix: '', nsfpStart: 0, nsfpEnd: 0,
+      billApprovalLimit: 0, idtku: '', invoiceTemplate: {}, payroll: {}, fiscalRules: {}, fiscalManual: {} },
     accounts: [], customers: [], vendors: [], items: [],
     invoices: [], salesReceipts: [], payments: [], bills: [], billPayments: [],
     expenses: [], deposits: [], transfers: [], journals: [],
     creditMemos: [], estimates: [], vendorCredits: [], purchaseOrders: [],
     reconciliations: [], bankLines: [], bankRules: [],
     recurring: [], budgets: [], assets: [], classes: [],
+    salesOrders: [], deliveries: [], stockTransfers: [], stockAdjustments: [], payruns: [], expenseClaims: [],
+    employees: [], warehouses: [], timeEntries: [],
     seq: {},
   };
 }
@@ -102,6 +112,11 @@ const SYS_ACCOUNTS = [
   ['a2230', '2-2230', 'Utang PPh 4(2)', 'ocl', 'pph42'],
   ['a7100', '7-7100', 'Laba (Rugi) Selisih Kurs', 'oi', 'fx'],
   ['a7200', '7-7200', 'Laba (Rugi) Pelepasan Aset', 'oi', 'disposal'],
+  ['a2240', '2-2240', 'Utang BPJS', 'ocl', 'bpjs'],
+  ['a2250', '2-2250', 'Utang Reimbursement Karyawan', 'ocl', 'reimb'],
+  ['a6110', '6-6110', 'Beban BPJS Perusahaan', 'expense', 'bpjs_exp'],
+  ['a5100', '5-5100', 'Selisih Persediaan (Stok Opname)', 'cogs', 'stock_adj'],
+  ['a3900', '3-3900', 'Ekuitas Saldo Awal', 'equity', 'opening'],
 ];
 function ensureSysAccounts(db) {
   if (!db.accounts.length) return [];
@@ -232,11 +247,47 @@ function partyBalance(kind, id) {
   if (kind === 'customer') return round2(sum(DB.invoices.filter(i => i.customerId === id), i => invoiceBalance(i) * fx(i)) - sum(availableCredits('customer', id), c => c.amount * fx(c.d)));
   return round2(sum(DB.bills.filter(b => b.vendorId === id), b => billBalance(b) * fx(b)) - sum(availableCredits('vendor', id), c => c.amount * fx(c.d)));
 }
-function qtyOnHand(item) {
-  let q = num(item.qtyStart);
-  for (const d of [...DB.invoices, ...DB.salesReceipts, ...DB.vendorCredits]) for (const l of d.lines) if (l.itemId === item.id) q -= num(l.qty);
-  for (const d of [...DB.bills, ...DB.expenses, ...DB.creditMemos]) for (const l of d.lines) if (l.itemId === item.id) q += num(l.qty);
-  return round2(q);
+/* ---------- Persediaan: gudang, paket (bundle), mutasi stok ---------- */
+const defaultWh = () => (DB.warehouses.find(w => w.isDefault) || DB.warehouses[0] || {}).id || 'main';
+/* Uraikan satu baris menjadi mutasi barang (paket → komponennya) */
+function expandLine(l, depth = 0) {
+  const it = getItem(l.itemId);
+  if (!it) return [];
+  if (it.type === 'bundle' && depth < 3) return (it.components || []).flatMap(c => expandLine({ itemId: c.itemId, qty: num(c.qty) * num(l.qty ?? 1) }, depth + 1));
+  return [{ itemId: it.id, qty: num(l.qty ?? 1), item: it }];
+}
+let _stock = null, _stockFor = null;
+/* Peta stok: itemId → { gudang: qty } */
+function stockMap() {
+  const L = ledger();
+  if (_stock && _stockFor === L) return _stock;
+  const m = {}, def = defaultWh();
+  const mv = (itemId, wh, q) => { const it = getItem(itemId); if (!it || it.type !== 'inventory' || !q) return; const r = m[itemId] || (m[itemId] = {}); r[wh || def] = (r[wh || def] || 0) + q; };
+  for (const it of DB.items) if (it.type === 'inventory' && num(it.qtyStart)) mv(it.id, def, num(it.qtyStart));
+  const docs = (list, sign) => { for (const d of list) for (const l of d.lines || []) { if (l.noStock) continue; for (const x of expandLine(l)) mv(x.itemId, d.warehouseId, sign * x.qty); } };
+  docs(DB.invoices, -1); docs(DB.salesReceipts, -1); docs(DB.vendorCredits, -1); docs(DB.deliveries, -1);
+  docs(DB.bills, 1); docs(DB.expenses, 1); docs(DB.creditMemos, 1);
+  for (const t of DB.stockTransfers) for (const l of t.lines || []) for (const x of expandLine(l)) { mv(x.itemId, t.fromWh, -x.qty); mv(x.itemId, t.toWh, x.qty); }
+  for (const a of DB.stockAdjustments) for (const l of a.lines || []) mv(l.itemId, a.warehouseId, num(l.diff));
+  for (const k in m) for (const w in m[k]) m[k][w] = round2(m[k][w]);
+  _stock = m; _stockFor = L;
+  return m;
+}
+function qtyOnHand(item, wh = null) {
+  const r = stockMap()[item.id] || {};
+  return round2(wh ? (r[wh] || 0) : Object.values(r).reduce((a, b) => a + b, 0));
+}
+/* Stok paket = jumlah paket yang bisa dirakit dari komponen yang tersedia */
+function bundleAvailable(item, wh = null) {
+  const comps = (item.components || []).filter(c => getItem(c.itemId)?.type === 'inventory' && num(c.qty) > 0);
+  if (!comps.length) return null;
+  return Math.max(0, Math.floor(Math.min(...comps.map(c => qtyOnHand(getItem(c.itemId), wh) / num(c.qty)))));
+}
+/* Biaya (HPP) per unit; paket = jumlah biaya komponen */
+function unitCost(it, depth = 0) {
+  if (!it) return 0;
+  if (it.type === 'bundle' && depth < 3) return round2(sum(it.components || [], c => num(c.qty) * unitCost(getItem(c.itemId), depth + 1)));
+  return num(it.cost);
 }
 
 /* ---------- Buku Besar (posting double-entry, dalam Rupiah) ---------- */
@@ -268,11 +319,13 @@ function ledger() {
     for (const l of doc.lines) {
       const it = getItem(l.itemId);
       const amt = round2(num(l.qty) * num(l.rate));
-      add(doc.date, it?.incomeAcct || S('income'), 0, sign * amt * r, { ...src, memo: l.desc || it?.name || '' });
-      if (it && it.type === 'inventory' && num(it.cost)) {
-        const c = round2(num(it.cost) * num(l.qty));
-        add(doc.date, it.expenseAcct || S('cogs'), sign * c, 0, { ...src, memo: 'HPP ' + it.name });
-        add(doc.date, INV, 0, sign * c, { ...src, memo: 'HPP ' + it.name });
+      add(doc.date, l.incAcct || it?.incomeAcct || S('income'), 0, sign * amt * r, { ...src, memo: l.desc || it?.name || '' });
+      for (const x of expandLine(l)) {
+        if (x.item.type !== 'inventory' || !num(x.item.cost)) continue;
+        const c = round2(num(x.item.cost) * x.qty);
+        const cogsAcct = (it.type === 'bundle' ? it.expenseAcct : x.item.expenseAcct) || S('cogs');
+        add(doc.date, cogsAcct, sign * c, 0, { ...src, memo: 'HPP ' + x.item.name });
+        add(doc.date, INV, 0, sign * c, { ...src, memo: 'HPP ' + x.item.name });
       }
     }
     add(doc.date, DISC, sign * t.discount * r, 0, { ...src, memo: 'Diskon' });
@@ -324,6 +377,36 @@ function ledger() {
   for (const t of DB.transfers) {
     const src = { type: 'transfer', id: t.id, num: t.number, name: '', memo: t.memo || '', ...cls(t) };
     add(t.date, t.toAcct, num(t.amount), 0, src); add(t.date, t.fromAcct, 0, num(t.amount), src);
+  }
+  /* Stok opname: selisih × HPP ke akun selisih persediaan */
+  for (const a of DB.stockAdjustments) {
+    const src = { type: 'stockAdjustment', id: a.id, num: a.number, name: whName(a.warehouseId), memo: a.memo || 'Stok opname', ...cls(a) };
+    for (const l of a.lines || []) {
+      const it = getItem(l.itemId); if (!it) continue;
+      const v = round2(num(l.diff) * num(l.cost ?? it.cost));
+      add(a.date, INV, v, 0, { ...src, memo: 'Opname ' + it.name });
+      add(a.date, a.acct || S('stock_adj'), 0, v, { ...src, memo: 'Opname ' + it.name });
+    }
+  }
+  /* Penggajian: beban gaji & BPJS perusahaan; utang BPJS, PPh 21; kas dibayar */
+  for (const pr of DB.payruns) {
+    const t = payrunTotals(pr);
+    const src = { type: 'payrun', id: pr.id, num: pr.number, name: 'Gaji ' + (pr.period || ''), memo: pr.memo || '', ...cls(pr) };
+    add(pr.date, pr.salaryAcct || salaryAcctId(), t.gross, 0, { ...src, memo: 'Gaji & tunjangan' });
+    add(pr.date, S('bpjs_exp'), t.employer, 0, { ...src, memo: 'BPJS ditanggung perusahaan' });
+    add(pr.date, S('bpjs'), 0, t.employer + t.employee, { ...src, memo: 'Iuran BPJS' });
+    add(pr.date, S('pph21'), 0, t.pph21, { ...src, memo: 'PPh 21 karyawan' });
+    add(pr.date, pr.payAcct, 0, t.net, { ...src, memo: 'Gaji bersih dibayar' });
+    add(pr.date, pr.deductAcct || S('oi'), 0, t.other, { ...src, memo: 'Potongan lain' });
+  }
+  /* Klaim biaya karyawan: diakui saat disetujui, utang reimbursement lunas saat dibayar */
+  for (const c of DB.expenseClaims) {
+    if (!['approved', 'paid'].includes(c.status)) continue;
+    const src = { type: 'expenseClaim', id: c.id, num: c.number, name: employeeName(c.employeeId), memo: c.memo || '', ...cls(c) };
+    const tot = sum(c.lines || [], l => l.amount);
+    for (const l of c.lines || []) add(c.date, l.acct, num(l.amount), 0, { ...src, memo: l.desc || src.memo });
+    add(c.date, S('reimb'), 0, tot, src);
+    if (c.status === 'paid' && c.payAcct) { add(c.payDate || c.date, S('reimb'), tot, 0, { ...src, memo: 'Pembayaran klaim' }); add(c.payDate || c.date, c.payAcct, 0, tot, { ...src, memo: 'Pembayaran klaim' }); }
   }
   for (const j of DB.journals) {
     for (const l of j.lines) add(j.date, l.acct, num(l.debit), num(l.credit), { type: 'journal', id: j.id, num: j.number, name: partyName(null, l.partyId), memo: l.desc || j.memo || '', proj: l.projectId || j.projectId || '', loc: l.locationId || j.locationId || '' });
@@ -406,7 +489,7 @@ function allTxns() {
   DB.payments.forEach(d => push('payment', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: paymentAmount(d), status: creditSt('payment', d), memo: d.memo }));
   DB.creditMemos.forEach(d => push('creditMemo', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: -salesTotals(d).total, status: creditSt('creditMemo', d), memo: d.memo }));
   DB.estimates.forEach(d => { const s = docStatus('estimate', d); push('estimate', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: s.total, status: s, due: d.expiryDate, memo: d.memo }); });
-  DB.bills.forEach(d => { const s = docStatus('bill', d); push('bill', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: s.total, balance: s.bal, status: s, due: d.dueDate, memo: d.memo }); });
+  DB.bills.forEach(d => { const s = docStatus('bill', d); push('bill', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: s.total, balance: s.bal, status: s, due: d.dueDate, memo: d.memo, approval: billApproved(d) ? '' : 'pending' }); });
   DB.billPayments.forEach(d => push('billPayment', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: paymentAmount(d), status: creditSt('billPayment', d), memo: d.memo }));
   DB.vendorCredits.forEach(d => push('vendorCredit', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: -purchaseTotals(d).payable, status: creditSt('vendorCredit', d), memo: d.memo }));
   DB.purchaseOrders.forEach(d => { const s = docStatus('purchaseOrder', d); push('purchaseOrder', d, { party: partyName('vendor', d.vendorId), partyId: d.vendorId, total: s.total, status: s, due: d.dueDate, memo: d.memo }); });
@@ -414,5 +497,11 @@ function allTxns() {
   DB.deposits.forEach(d => push('deposit', d, { party: partyName(null, d.payeeId), partyId: d.payeeId, total: sum(d.lines, lineAmount), status: closed, memo: d.memo }));
   DB.transfers.forEach(d => push('transfer', d, { party: `${acctName(d.fromAcct)} → ${acctName(d.toAcct)}`, total: num(d.amount), status: closed, memo: d.memo }));
   DB.journals.forEach(d => push('journal', d, { party: '', total: sum(d.lines, l => l.debit), status: closed, memo: d.memo }));
+  DB.salesOrders.forEach(d => { const s = soStatus(d); push('salesOrder', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: salesTotals(d).total, status: s, due: d.shipDate, memo: d.memo }); });
+  DB.deliveries.forEach(d => push('delivery', d, { party: partyName('customer', d.customerId), partyId: d.customerId, total: 0, status: d.invoiceId ? { key: 'paid', label: 'Sudah difakturkan' } : { key: 'open', label: 'Belum difakturkan' }, memo: d.memo }));
+  DB.stockTransfers.forEach(d => push('stockTransfer', d, { party: `${whName(d.fromWh)} → ${whName(d.toWh)}`, total: 0, status: closed, memo: d.memo }));
+  DB.stockAdjustments.forEach(d => push('stockAdjustment', d, { party: whName(d.warehouseId), total: sum(d.lines || [], l => num(l.diff) * num(l.cost)), status: closed, memo: d.memo }));
+  DB.payruns.forEach(d => push('payrun', d, { party: 'Gaji ' + (d.period || ''), total: payrunTotals(d).net, status: closed, memo: d.memo, acct: d.payAcct }));
+  DB.expenseClaims.forEach(d => push('expenseClaim', d, { party: employeeName(d.employeeId), partyId: d.employeeId, total: sum(d.lines || [], l => l.amount), status: claimStatus(d), memo: d.memo }));
   return out.sort((a, b) => b.date.localeCompare(a.date) || String(b.num).localeCompare(String(a.num)));
 }

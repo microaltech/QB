@@ -9,15 +9,19 @@ const NAV = [
   ['products', '#/products', 'Produk &amp; Layanan', 'box'],
   ['expenses', '#/expenses', 'Pengeluaran', 'expense'],
   ['vendors', '#/vendors', 'Pemasok', 'people'],
+  ['inventory', '#/stock', 'Persediaan', 'box'],
+  ['payroll', '#/payroll', 'Karyawan &amp; Gaji', 'people'],
+  ['pos', '#/pos', 'Kasir', 'sales'],
   ['banking', '#/banking', 'Perbankan', 'bank'],
   ['accounting', '#/accounts', 'Akuntansi', 'book'],
   ['reports', '#/reports', 'Laporan', 'chart'],
   ['settings', '#/settings', 'Pengaturan', 'gear'],
 ];
 const NEW_MENU = [
-  ['Pelanggan', [['invoice', 'Faktur'], ['payment', 'Terima pembayaran'], ['estimate', 'Penawaran'], ['salesReceipt', 'Kuitansi penjualan'], ['creditMemo', 'Nota kredit'], ['customer', 'Pelanggan baru']]],
-  ['Pemasok', [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['purchaseOrder', 'Pesanan pembelian'], ['vendorCredit', 'Kredit pemasok'], ['vendor', 'Pemasok baru']]],
+  ['Pelanggan', [['invoice', 'Faktur'], ['payment', 'Terima pembayaran'], ['estimate', 'Penawaran'], ['salesReceipt', 'Kuitansi penjualan'], ['creditMemo', 'Nota kredit'], ['salesOrder', 'Pesanan penjualan'], ['delivery', 'Surat jalan'], ['customer', 'Pelanggan baru']]],
+  ['Pemasok', [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['purchaseOrder', 'Pesanan pembelian'], ['vendorCredit', 'Kredit pemasok'], ['expenseClaim', 'Klaim biaya karyawan'], ['vendor', 'Pemasok baru']]],
   ['Lainnya', [['deposit', 'Setoran bank'], ['transfer', 'Transfer'], ['journal', 'Jurnal umum'], ['recurring', 'Transaksi berulang'], ['asset', 'Aset tetap'], ['item', 'Produk/layanan']]],
+  ['Persediaan & gaji', [['stockTransfer', 'Transfer stok'], ['stockAdjustment', 'Stok opname'], ['payrun', 'Proses gaji'], ['timeEntry', 'Catat waktu kerja'], ['employee', 'Karyawan baru']]],
 ];
 
 route('/dashboard', p => pageDashboard(p), 'dashboard');
@@ -51,6 +55,21 @@ route('/settings', () => { afterRender(bindSettings); return pageSettings(); }, 
 route('/users', () => pageUsers(), 'settings');
 route('/audit', p => pageAudit(p), 'settings');
 route('/profile', () => pageProfile(), 'settings');
+route('/sales-orders', p => pageSalesOrders(p), 'sales');
+route('/deliveries', p => pageDeliveries(p), 'sales');
+route('/stock', p => pageStock(p), 'inventory');
+route('/stock-transfers', () => pageStockTransfers(), 'inventory');
+route('/stock-counts', () => pageStockCounts(), 'inventory');
+route('/warehouses', () => pageWarehouses(), 'inventory');
+route('/payroll', () => pagePayroll(), 'payroll');
+route('/employees', p => pageEmployees(p), 'payroll');
+route('/claims', p => pageClaims(p), 'payroll');
+route('/time', p => pageTime(p), 'payroll');
+route('/pos', () => pagePOS(), 'pos');
+route('/doc-settings', () => pageDocSettings(), 'settings');
+route('/import', p => pageImport(p), 'settings');
+route('/integrations', () => pageIntegrations(), 'settings');
+
 
 function buildChrome() {
   $('#nav').innerHTML = NAV.map(([k, href, label, ic]) => `<a href="${href}" data-nav="${k}">${icon(ic, 20)}<span>${label}</span></a>`).join('');
@@ -79,6 +98,10 @@ function startNew(t, partyId) {
     case 'customer': return openContactForm('customer');
     case 'vendor': return openContactForm('vendor');
     case 'item': return openItemForm();
+    case 'employee': return openEmployeeForm(null);
+    case 'timeEntry': return openTimeForm(null);
+    case 'salesOrder': return openTxn(t, null, { customerId: party });
+    case 'delivery': return openDeliveryForm(null, { customerId: party });
     case 'recurring': return openRecurringForm(null);
     case 'asset': return openAssetForm(null);
     case 'invoice': case 'salesReceipt': case 'estimate': case 'creditMemo': return openTxn(t, null, { customerId: party });
@@ -144,6 +167,7 @@ document.addEventListener('click', async e => {
   if ((el = t.closest('[data-est-invoice]'))) { if (can('write')) convertEstimate(el.dataset.estInvoice); return; }
   if ((el = t.closest('[data-po-bill]'))) { if (can('write')) convertPO(el.dataset.poBill); return; }
   if (t.closest('[data-remind-overdue]')) { sendOverdueReminders(); return; }
+  if (handleBizClick(t, e)) return;
   if (t.closest('[data-recur-new]')) { openRecurringForm(null); return; }
   if ((el = t.closest('[data-recur-edit]'))) { e.preventDefault(); openRecurringForm(el.dataset.recurEdit); return; }
   if ((el = t.closest('[data-recur-run]'))) { if (can('write')) runRecurringNow(el.dataset.recurRun); else toast('Peran Anda hanya dapat melihat data', 'err'); return; }
@@ -176,6 +200,7 @@ document.addEventListener('click', async e => {
     if (i >= 0) fav.splice(i, 1); else fav.push(k);
     lsSet('bukukas.fav', fav); refresh(); return;
   }
+  if (t.closest('[data-rpt-xlsx]')) { exportReportXlsx(); return; }
   if (t.closest('[data-rpt-csv]') && _lastReport) { download(`${_lastReport.key}-${todayISO()}.csv`, '﻿' + _lastReport.csv, 'text/csv'); return; }
   if (t.closest('[data-logout]')) { logout(); return; }
   if (t.closest('[data-user-new]')) { openUserForm(null); return; }
@@ -195,7 +220,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.matches('input[data-import]')) { importBackupFile(e.target); return; }
   const f = e.target.closest('#main [data-filters]');
-  if (!f || e.target.classList.contains('search')) return;
+  if (!f || e.target.classList.contains('search') || e.target.type === 'file' || !e.target.name) return;
   const v = e.target.type === 'checkbox' ? (e.target.checked ? e.target.value : '') : e.target.value;
   const patch = { [e.target.name]: v };
   if (e.target.name === 'p' && v === 'custom') { patch.from = currentRoute.params.from || todayISO().slice(0, 8) + '01'; patch.to = currentRoute.params.to || todayISO(); }
@@ -227,3 +252,37 @@ window.addEventListener('storage', e => { if (!isRemote() && e.key === STORE_KEY
     showAuth(e.status === 401 ? '' : e.message);
   }
 })();
+
+/* Aksi global untuk modul tambahan (gaji, persediaan, pesanan, dll.) */
+function handleBizClick(t, e) {
+  const W = fn => { if (!can('write')) { toast('Peran Anda hanya dapat melihat data', 'err'); return true; } fn(); return true; };
+  const A = fn => { if (!can('admin')) { toast('Hanya admin yang dapat melakukan tindakan ini', 'err'); return true; } fn(); return true; };
+  let el;
+  const H = [
+    ['[data-emp-new]', () => W(() => openEmployeeForm(null))],
+    ['[data-emp-edit]', x => { e.preventDefault(); return W(() => openEmployeeForm(x.dataset.empEdit)); }],
+    ['[data-payroll-cfg]', () => A(openPayrollSettings)],
+    ['[data-payrun-new]', () => W(() => openPayrunForm(null))],
+    ['[data-claim-new]', () => W(() => openClaimForm(null))],
+    ['[data-claim-approve]', x => A(() => approveClaim(x.dataset.claimApprove))],
+    ['[data-claim-pay]', x => W(() => payClaim(x.dataset.claimPay))],
+    ['[data-time-new]', () => W(() => openTimeForm(null))],
+    ['[data-time-edit]', x => { e.preventDefault(); return W(() => openTimeForm(x.dataset.timeEdit)); }],
+    ['[data-bill-unbilled]', x => W(() => invoiceUnbilled(x.dataset.billUnbilled))],
+    ['[data-wh-new]', () => A(() => openWarehouseForm(null))],
+    ['[data-wh-edit]', x => { e.preventDefault(); return A(() => openWarehouseForm(x.dataset.whEdit)); }],
+    ['[data-reorder]', x => W(() => reorderItem(x.dataset.reorder))],
+    ['[data-so-deliver]', x => W(() => openDeliveryForm(null, { soId: x.dataset.soDeliver }))],
+    ['[data-so-invoice]', x => W(() => convertSO(x.dataset.soInvoice))],
+    ['[data-dn-invoice]', x => W(() => convertDelivery(x.dataset.dnInvoice))],
+    ['[data-statement]', x => { openStatement(x.dataset.statement); return true; }],
+    ['[data-bulk-statements]', () => W(bulkStatements)],
+    ['[data-bill-approve]', x => A(() => approveBill(x.dataset.billApprove))],
+    ['[data-bill-approve-all]', () => A(async () => { for (const b of pendingBillApprovals()) await approveBill(b.id); })],
+    ['[data-rpt-sched]', x => A(() => openReportSchedule(x.dataset.rptSched))],
+    ['[data-coretax]', x => { exportCoretax(x.dataset.coretax); return true; }],
+    ['[data-quick-receipt]', () => { quickReceipt(); return true; }],
+  ];
+  for (const [sel, fn] of H) if ((el = t.closest(sel))) return fn(el) !== false;
+  return false;
+}

@@ -3,9 +3,9 @@
    Pengaturan: perusahaan, pengguna, riwayat aktivitas, profil
    ========================================================= */
 function settingsTabs(active) {
-  const t = [['#/settings', 'Perusahaan'], ['#/backups', 'Cadangan']];
+  const t = [['#/settings', 'Perusahaan'], ['#/doc-settings', 'Tampilan dokumen'], ['#/import', 'Impor data'], ['#/backups', 'Cadangan']];
   if (isRemote()) {
-    if (can('admin')) t.push(['#/email-settings', 'Email'], ['#/users', 'Pengguna &amp; peran'], ['#/audit', 'Riwayat aktivitas']);
+    if (can('admin')) t.push(['#/email-settings', 'Email'], ['#/integrations', 'Integrasi &amp; pembayaran'], ['#/users', 'Pengguna &amp; peran'], ['#/audit', 'Riwayat aktivitas']);
     t.push(['#/profile', 'Profil saya']);
   }
   return tabs(t, active);
@@ -28,6 +28,7 @@ function pageSettings() {
         ${field('Telepon', `<input class="input" name="phone" value="${esc(c.phone)}">`)}
         ${field('Alamat', `<textarea class="input" name="address" rows="3">${esc(c.address)}</textarea>`, 'span2')}
         ${field('NPWP', `<input class="input" name="npwp" value="${esc(c.npwp)}">`)}
+        ${field('NITKU / ID TKU penjual (Coretax)', `<input class="input" name="idtku" value="${esc(c.idtku || '')}" placeholder="NPWP 16 digit + 000000">`)}
         ${field('Inisial logo', `<input class="input" name="logoText" maxlength="3" value="${esc(c.logoText)}" placeholder="mis. RD">`)}
       </div>
       <h3>Penjualan &amp; pajak</h3>
@@ -37,7 +38,7 @@ function pageSettings() {
         ${field('Syarat pembayaran default', `<select class="input" name="defaultTerms">${TERMS.map(([d, l]) => `<option value="${d}" ${+c.defaultTerms === d ? 'selected' : ''}>${l}</option>`).join('')}</select>`)}
         ${field('Awal tahun buku', `<select class="input" name="fiscalStartMonth">${MONTHS_LONG.map((m, i) => `<option value="${i + 1}" ${+c.fiscalStartMonth === i + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select>`)}
         ${field('Masa berlaku penawaran (hari)', `<input class="input num" type="number" min="1" name="estimateDays" value="${num(c.estimateDays) || 14}">`)}
-        <div></div>
+        ${field('Tagihan perlu persetujuan admin mulai (Rp, 0 = nonaktif)', `<input class="input num" type="number" min="0" step="any" name="billApprovalLimit" value="${num(c.billApprovalLimit) || ''}">`)}
         ${field('Pesan default pada faktur', `<textarea class="input" name="invoiceNote" rows="2">${esc(c.invoiceNote)}</textarea>`, 'span2')}
         ${field('Cara pembayaran (dicetak di faktur & halaman bayar online)', `<textarea class="input" name="payInstructions" rows="3" placeholder="Transfer ke BCA 123-456-7890 a.n. ...&#10;QRIS tersedia">${esc(c.payInstructions || '')}</textarea>`, 'span2')}
       </div>
@@ -131,7 +132,7 @@ function bindSettings(root) {
     const currencies = [];
     for (const row of $$('.cur-row', f)) { const code = $('[data-cur-code]', row).value, rate = num($('[data-cur-rate]', row).value); if (!(rate > 0)) throw new Error('Isi kurs untuk ' + code); if (currencies.some(c => c.code === code)) throw new Error('Mata uang ' + code + ' tercantum dua kali'); currencies.push({ code, rate }); }
     if (d.nsfpPrefix && (num(d.nsfpEnd) < num(d.nsfpStart))) throw new Error('Nomor akhir NSFP harus ≥ nomor awal');
-    DB.company = Object.assign({}, prev, d, { taxRate: num(d.taxRate), defaultTerms: num(d.defaultTerms), fiscalStartMonth: num(d.fiscalStartMonth), estimateDays: num(d.estimateDays) || 14, nsfpStart: num(d.nsfpStart), nsfpEnd: num(d.nsfpEnd), currencies });
+    DB.company = Object.assign({}, prev, d, { taxRate: num(d.taxRate), defaultTerms: num(d.defaultTerms), fiscalStartMonth: num(d.fiscalStartMonth), estimateDays: num(d.estimateDays) || 14, billApprovalLimit: num(d.billApprovalLimit), nsfpStart: num(d.nsfpStart), nsfpEnd: num(d.nsfpEnd), currencies });
     try { await saveCompanySettings(); } catch (e) { DB.company = prev; throw e; }
     updateChrome(); toast('Pengaturan tersimpan');
   });
@@ -232,6 +233,7 @@ function pageProfile() {
   if (!isRemote()) return pageHead('Profil') + `<div class="empty">Profil pengguna tersedia saat aplikasi dijalankan dengan server.</div>`;
   const u = API.user;
   afterRender(root => {
+    bind2FA(root);
     const f = $('[data-pw]', root);
     $('[data-pw-save]', f).onclick = async e => {
       const d = formData(f);
@@ -245,6 +247,7 @@ function pageProfile() {
   return pageHead('Pengaturan') + settingsTabs('#/profile') + `<div class="settings-grid">
     <div class="card"><h3>Akun saya</h3><dl class="dl"><dt>Nama</dt><dd>${esc(u.name)}</dd><dt>Email</dt><dd>${esc(u.email)}</dd><dt>Peran</dt><dd><span class="pill role-${u.role}">${ROLE_LABEL[u.role]}</span> <span class="muted small">${ROLE_DESC[u.role]}</span></dd><dt>Perusahaan</dt><dd>${esc(DB.company.name)}</dd></dl>
       <div style="margin-top:18px"><button class="btn" data-logout>Keluar</button></div></div>
+    ${twoFACard()}
     <form class="card" data-pw onsubmit="return false"><h3>Ganti password</h3><div class="stack-form">
       ${field('Password saat ini', '<input class="input" type="password" name="current" autocomplete="current-password">')}
       ${field('Password baru', '<input class="input" type="password" name="next" minlength="8" autocomplete="new-password">')}

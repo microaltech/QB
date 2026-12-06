@@ -46,6 +46,7 @@ const REPORTS = [
   ] },
 ];
 const REPORT_META = Object.fromEntries(REPORTS.flatMap(g => g.items.map(([k, t, d]) => [k, { title: t, desc: d }])));
+const REPORT_EXT = {};
 const ASOF_REPORTS = ['bs', 'ar_aging', 'ap_aging', 'open_inv', 'unpaid_bills', 'cust_bal', 'inv_val', 'tb', 'open_po', 'asset_reg'];
 
 function pageReports() {
@@ -183,7 +184,16 @@ function buildReport(key, params) {
   const r = { sub: ASOF_REPORTS.includes(key) ? `Per ${fmtDateLong(asOf)}` : p === 'all' ? 'Semua tanggal' : `${fmtDateLong(range.from)} – ${fmtDateLong(range.to)}`, html: '', csv: '' };
   const link = (t, id, label) => `<a href="#" data-open="${t}" data-id="${id}">${esc(label)}</a>`;
   switch (key) {
-    case 'pl': { const rows = plRows([range]); r.html = rptTable(['Total'], rows); r.csv = rptCSV(['Total'], rows); break; }
+    case 'pl': {
+      if (params.cmp) {
+        const pr = cmpRange(range, params.cmp);
+        const rows = plRows([range, pr]);
+        rows.forEach(row => { if (row.v) row.v.push(...cmpDiff(row.v[0], row.v[1])); });
+        const cols = [rangeLabel(range), rangeLabel(pr), 'Selisih', '%'];
+        r.html = rptTable(cols, rows); r.csv = rptCSV(cols, rows); break;
+      }
+      const rows = plRows([range]); r.html = rptTable(['Total'], rows); r.csv = rptCSV(['Total'], rows); break;
+    }
     case 'pl_month': {
       const ranges = []; let s = monthStart(range.from);
       while (s <= range.to && ranges.length < 24) { ranges.push({ from: s < range.from ? range.from : s, to: monthEnd(s) > range.to ? range.to : monthEnd(s), label: MONTHS[+s.slice(5, 7) - 1] + ' ' + s.slice(0, 4) }); s = addMonths(s, 1); }
@@ -193,7 +203,15 @@ function buildReport(key, params) {
       const cols = [...ranges.map(x => x.label), 'Total'];
       r.html = `<div class="rpt-scroll">${rptTable(cols, rows)}</div>`; r.csv = rptCSV(cols, rows); break;
     }
-    case 'bs': { const { rows, check } = bsRows(asOf); r.html = rptTable(['Total'], rows) + (Math.abs(check) > 0.01 ? `<p class="neg">Peringatan: neraca tidak seimbang (${money(check)})</p>` : ''); r.csv = rptCSV(['Total'], rows); break; }
+    case 'bs': {
+      if (params.cmp) {
+        const d2 = params.cmp === 'py' ? shiftMonths(asOf, -12) : addDays(monthStart(asOf), -1);
+        const rows = mergeCmpRows(bsRows(asOf).rows, bsRows(d2).rows);
+        rows.forEach(row => { if (row.v) row.v.push(...cmpDiff(row.v[0], row.v[1])); });
+        const cols = [fmtDate(asOf), fmtDate(d2), 'Selisih', '%'];
+        r.html = rptTable(cols, rows); r.csv = rptCSV(cols, rows); break;
+      }
+      const { rows, check } = bsRows(asOf); r.html = rptTable(['Total'], rows) + (Math.abs(check) > 0.01 ? `<p class="neg">Peringatan: neraca tidak seimbang (${money(check)})</p>` : ''); r.csv = rptCSV(['Total'], rows); break; }
     case 'cf': { const rows = cfRows(range.from, range.to); r.html = rptTable(['Total'], rows); r.csv = rptCSV(['Total'], rows); break; }
     case 'ar_aging': case 'ap_aging': {
       const data = agingData(key === 'ar_aging' ? 'ar' : 'ap', asOf);
@@ -383,7 +401,7 @@ function buildReport(key, params) {
       const live = data.filter(x => !x.a.disposed);
       r.html = gridTable(cols, data, `<tr><td colspan="4">TOTAL (aktif)</td><td class="num">${money(sum(live, x => x.a.cost), false)}</td><td class="num">${money(sum(live, x => x.st.accum), false)}</td><td class="num">${money(sum(live, x => x.st.book), false)}</td><td class="num">${money(sum(live, x => x.pend), false)}</td></tr>`); r.csv = gridCSV(cols, data); break;
     }
-    default: r.html = '<div class="empty">Laporan tidak dikenal.</div>';
+    default: if (REPORT_EXT[key]) REPORT_EXT[key](r, { range, asOf, params, link }); else r.html = '<div class="empty">Laporan tidak dikenal.</div>';
   }
   return { ...r, p };
 }
@@ -402,7 +420,10 @@ function pageReport(key, params) {
       <label class="inline-field"><span>${asOf ? 'Per tanggal' : 'Periode'}</span><select class="input" name="p">${pkeys.map(k => `<option value="${k}" ${k === rep.p ? 'selected' : ''}>${periodLabel[k]}</option>`).join('')}</select></label>
       ${rep.p === 'custom' ? (asOf ? `<input class="input" type="date" name="to" value="${params.to || todayISO()}">` : `<input class="input" type="date" name="from" value="${params.from || todayISO()}"><span>s/d</span><input class="input" type="date" name="to" value="${params.to || todayISO()}">`) : ''}
       <div class="grow"></div>
-      <button class="btn" data-rpt-csv>${icon('download', 16)} Ekspor CSV</button>
+      ${['pl', 'bs'].includes(key) ? `<label class="inline-field"><span>Bandingkan</span><select class="input" name="cmp"><option value="">—</option><option value="prev" ${params.cmp === 'prev' ? 'selected' : ''}>${key === 'bs' ? 'Akhir bulan lalu' : 'Periode sebelumnya'}</option><option value="py" ${params.cmp === 'py' ? 'selected' : ''}>Tahun lalu</option></select></label>` : ''}
+      <button class="btn" data-rpt-csv>${icon('download', 16)} CSV</button>
+      <button class="btn" data-rpt-xlsx>${icon('download', 16)} Excel</button>
+      ${isRemote() && can('admin') ? `<button class="btn" data-rpt-sched="${key}">${icon('mail', 16)} Jadwalkan email</button>` : ''}
       <button class="btn" onclick="window.print()">${icon('print', 16)} Cetak / PDF</button>
     </div>
     <div class="card report-paper">
@@ -410,4 +431,43 @@ function pageReport(key, params) {
       ${rep.html}
       <div class="rpt-foot muted small">Dibuat ${new Date().toLocaleString('id-ID')} · Basis akrual</div>
     </div>`;
+}
+
+/* ---------- Perbandingan & ekspor Excel ---------- */
+const shiftMonths = (iso, n) => { const m = addMonths(iso, n), e = monthEnd(m); const d = m.slice(0, 8) + iso.slice(8); return iso === monthEnd(iso) || d > e ? e : d; };
+function cmpRange(range, mode) {
+  if (mode === 'py') return { from: shiftMonths(range.from, -12), to: shiftMonths(range.to, -12) };
+  const days = Math.round((parseISO(range.to) - parseISO(range.from)) / 86400000);
+  // periode bulanan/kuartalan/tahunan penuh → geser per bulan agar akhir bulan tetap akhir bulan
+  if (range.from.slice(8) === '01' && range.to === monthEnd(range.to)) {
+    const months = (+range.to.slice(0, 4) - +range.from.slice(0, 4)) * 12 + (+range.to.slice(5, 7) - +range.from.slice(5, 7)) + 1;
+    const from = addMonths(range.from, -months); return { from, to: monthEnd(addMonths(from, months - 1)) };
+  }
+  const to = addDays(range.from, -1); return { from: addDays(to, -days), to };
+}
+const rangeLabel = r => r.from.slice(8) === '01' && r.to === monthEnd(r.to) && r.from.slice(0, 7) === r.to.slice(0, 7) ? `${MONTHS[+r.from.slice(5, 7) - 1]} ${r.from.slice(0, 4)}` : `${fmtDate(r.from)}–${fmtDate(r.to)}`;
+function cmpDiff(a, b) {
+  if (typeof a !== 'number' && typeof b !== 'number') return [null, null];
+  const d = num(a) - num(b);
+  return [d, num(b) ? `${_nf.format(round2(d / Math.abs(num(b)) * 100))}%` : ''];
+}
+function mergeCmpRows(cur, prev) {
+  const key = r => `${r.kind || 'item'}|${r.indent || 0}|${r.label}`;
+  const out = cur.map(r => ({ ...r, v: r.v ? [r.v[0], 0] : r.v }));
+  const idx = new Map(out.map((r, i) => [key(r), r]));
+  let lastPos = -1;
+  for (const r of prev) {
+    const k = key(r), hit = idx.get(k);
+    if (hit) { if (hit.v) hit.v[1] = r.v?.[0] ?? 0; lastPos = out.indexOf(hit); continue; }
+    const row = { ...r, v: r.v ? [0, r.v[0]] : r.v };
+    out.splice(lastPos + 1, 0, row); idx.set(k, row); lastPos++;
+  }
+  return out;
+}
+function exportReportXlsx() {
+  const t = $('.report-paper table'); if (!t || !_lastReport) return;
+  const meta = REPORT_META[_lastReport.key];
+  const rows = tableRows(t);
+  const head = [[DB.company.name], [meta.title], [_lastReport.sub.replace(/<[^>]+>/g, '')], []];
+  downloadBlob(`${_lastReport.key}-${todayISO()}.xlsx`, xlsxBlob([{ name: meta.title.slice(0, 31), rows: [...head, ...rows], bold: [0, 1, head.length], widths: [42, ...Array(Math.max(0, (rows[0] || []).length - 1)).fill(18)] }]));
 }

@@ -2,7 +2,7 @@
 /* =========================================================
    Penjualan, Faktur, Pelanggan, Produk & Layanan
    ========================================================= */
-const SALES_TABS = [['#/sales', 'Semua penjualan'], ['#/invoices', 'Faktur'], ['#/estimates', 'Penawaran'], ['#/customers', 'Pelanggan'], ['#/products', 'Produk &amp; Layanan']];
+const SALES_TABS = [['#/sales', 'Semua penjualan'], ['#/invoices', 'Faktur'], ['#/estimates', 'Penawaran'], ['#/sales-orders', 'Pesanan'], ['#/deliveries', 'Surat jalan'], ['#/customers', 'Pelanggan'], ['#/products', 'Produk &amp; Layanan']];
 const SALES_TYPES = ['invoice', 'salesReceipt', 'payment', 'creditMemo'];
 const EST_FILTERS = { '': 'Semua status', 'est-pending': 'Menunggu', expired: 'Kedaluwarsa', 'est-accepted': 'Diterima', 'est-rejected': 'Ditolak', 'est-invoiced': 'Sudah difakturkan' };
 const STATUS_FILTERS = { '': 'Semua status', unpaid: 'Belum lunas', overdue: 'Jatuh tempo', open: 'Belum jatuh tempo', paid: 'Lunas' };
@@ -37,6 +37,9 @@ function filterTxns(params, types) {
 function txnActions(t) {
   if (t.type === 'invoice' && t.balance > 0) return `<button class="btn sm link" data-receive="${t.id}">Terima pembayaran</button>`;
   if (t.type === 'estimate' && !['est-invoiced', 'est-rejected'].includes(t.status.key)) return `<button class="btn sm link" data-est-invoice="${t.id}">Buat faktur</button>`;
+  if (t.type === 'salesOrder') return soActions(getTxn('salesOrder', t.id)) || `<button class="btn sm link" data-open="${t.type}" data-id="${t.id}">Lihat/Ubah</button>`;
+  if (t.type === 'delivery') return `<button class="btn sm link" data-print="delivery:${t.id}">Cetak</button>`;
+  if (t.type === 'bill' && t.balance > 0 && t.approval === 'pending') return can('admin') ? `<button class="btn sm" data-bill-approve="${t.id}">Setujui</button>` : statusPill({ key: 'open', label: 'Menunggu persetujuan' });
   if (t.type === 'purchaseOrder' && t.status.key === 'open') return `<button class="btn sm link" data-po-bill="${t.id}">Buat tagihan</button>`;
   if (t.type === 'invoice' || t.type === 'salesReceipt') return `<button class="btn sm link" data-print="${t.type}:${t.id}">Cetak</button>`;
   if (t.type === 'bill' && t.balance > 0) return `<button class="btn sm link" data-paybill="${t.id}">Bayar tagihan</button>`;
@@ -73,7 +76,7 @@ function invoiceMoneyBar() {
   </div>`;
 }
 
-const SALES_NEW = [['invoice', 'Faktur'], ['payment', 'Terima pembayaran'], ['salesReceipt', 'Kuitansi penjualan'], ['estimate', 'Penawaran'], ['creditMemo', 'Nota kredit']];
+const SALES_NEW = [['invoice', 'Faktur'], ['payment', 'Terima pembayaran'], ['salesReceipt', 'Kuitansi penjualan'], ['estimate', 'Penawaran'], ['salesOrder', 'Pesanan penjualan'], ['delivery', 'Surat jalan'], ['creditMemo', 'Nota kredit']];
 function pageSales(params) {
   const rows = filterTxns(params, SALES_TYPES);
   return pageHead('Penjualan', newMenuButton(SALES_NEW, 'Transaksi baru')) +
@@ -133,13 +136,13 @@ function contactList(kind, params) {
     ], rows, { empty: isC ? 'Belum ada pelanggan.' : 'Belum ada pemasok.' });
 }
 function pageCustomers(params) {
-  return pageHead('Pelanggan', `<button class="btn primary" data-contact="customer">${icon('plus', 16)} Pelanggan baru</button>`) + tabs(SALES_TABS, '#/customers') + contactList('customer', params);
+  return pageHead('Pelanggan', `${isRemote() && can('write') ? `<button class="btn" data-bulk-statements>${icon('mail', 16)} Kirim laporan rekening</button>` : ''}<button class="btn primary" data-contact="customer">${icon('plus', 16)} Pelanggan baru</button>`) + tabs(SALES_TABS, '#/customers') + contactList('customer', params);
 }
 function contactDetail(kind, id, params) {
   const isC = kind === 'customer';
   const c = isC ? getCustomer(id) : getVendor(id);
   if (!c) return `<div class="empty">Data tidak ditemukan.</div>`;
-  const types = isC ? [...SALES_TYPES, 'estimate'] : ['bill', 'billPayment', 'expense', 'vendorCredit', 'purchaseOrder'];
+  const types = isC ? [...SALES_TYPES, 'estimate', 'salesOrder', 'delivery'] : ['bill', 'billPayment', 'expense', 'vendorCredit', 'purchaseOrder'];
   const rows = allTxns().filter(t => types.includes(t.type) && t.partyId === id && matchStatus(t, params.status));
   const bal = partyBalance(kind, id);
   const over = sum((isC ? DB.invoices.filter(i => i.customerId === id) : DB.bills.filter(b => b.vendorId === id)).filter(d => d.dueDate < todayISO()), d => (isC ? invoiceBalance(d) : billBalance(d)) * fx(d));
@@ -147,7 +150,7 @@ function contactDetail(kind, id, params) {
   const newBtns = isC ? newMenuButton(SALES_NEW, 'Transaksi baru', id)
     : newMenuButton(EXP_NEW, 'Transaksi baru', id);
   return `<div class="crumbs"><a href="#/${kind}s">${isC ? 'Pelanggan' : 'Pemasok'}</a> ›</div>` +
-    pageHead(esc(c.name), `<button class="btn" data-contact="${kind}" data-id="${id}">${icon('edit', 16)} Ubah</button>${newBtns}`, esc(c.company || ''))
+    pageHead(esc(c.name), `${isC ? `<button class="btn" data-statement="${id}">${icon('print', 16)} Laporan rekening</button>` : ''}<button class="btn" data-contact="${kind}" data-id="${id}">${icon('edit', 16)} Ubah</button>${newBtns}`, esc(c.company || ''))
     + `<div class="detail-grid">
       <div class="card"><dl class="dl">
         <dt>Email</dt><dd>${esc(c.email) || '—'}</dd><dt>Telepon</dt><dd>${esc(c.phone) || '—'}</dd>
@@ -162,18 +165,18 @@ function contactDetail(kind, id, params) {
 }
 
 /* ---------- Produk & Layanan ---------- */
-const ITEM_TYPES = { inventory: 'Persediaan', noninventory: 'Non-persediaan', service: 'Jasa' };
+const ITEM_TYPES = { inventory: 'Persediaan', noninventory: 'Non-persediaan', service: 'Jasa', bundle: 'Paket' };
 function pageProducts(params) {
   const q = (params.q || '').toLowerCase();
   const list = DB.items.filter(i => (params.inactive === '1' || i.active !== false) && (!params.type || i.type === params.type) && (!q || [i.name, i.sku, i.desc].some(x => String(x || '').toLowerCase().includes(q)))).sort((a, b) => a.name.localeCompare(b.name));
   const inv = DB.items.filter(i => i.type === 'inventory' && i.active !== false);
-  const low = inv.filter(i => { const q = qtyOnHand(i); return q > 0 && q <= 5; }).length;
+  const low = inv.filter(i => { const q = qtyOnHand(i); return q > 0 && q <= (num(i.reorder) || 5); }).length;
   const out = inv.filter(i => qtyOnHand(i) <= 0).length;
   const stockVal = sum(inv, i => Math.max(0, qtyOnHand(i)) * num(i.cost));
   return pageHead('Produk &amp; Layanan', `<button class="btn primary" data-item>${icon('plus', 16)} Baru</button>`) + tabs(SALES_TABS, '#/products') +
     `<div class="stat-row">
       <div class="card stat"><span class="muted">Nilai stok (HPP)</span><b>${money(stockVal)}</b></div>
-      <a class="card stat" href="#/products?type=inventory"><span class="muted">Stok menipis (≤5)</span><b class="${low ? 'warn' : ''}">${low}</b></a>
+      <a class="card stat" href="#/stock?low=1"><span class="muted">Stok menipis</span><b class="${low ? 'warn' : ''}">${low}</b></a>
       <a class="card stat" href="#/products?type=inventory"><span class="muted">Stok habis</span><b class="${out ? 'neg' : ''}">${out}</b></a>
     </div>
     <div class="filters" data-filters>
@@ -188,7 +191,7 @@ function pageProducts(params) {
       { h: 'Akun pendapatan', cls: 'muted', f: i => esc(acctName(i.incomeAcct)) },
       { h: 'Harga jual', cls: 'num', f: i => money(i.price) },
       { h: 'Harga beli', cls: 'num', f: i => i.cost ? money(i.cost) : '' },
-      { h: 'Stok', cls: 'num', f: i => { if (i.type !== 'inventory') return ''; const q = qtyOnHand(i); return `<span class="${q <= 0 ? 'neg' : q <= 5 ? 'warn' : ''}">${_nf.format(q)}</span>`; } },
+      { h: 'Stok', cls: 'num', f: i => { if (i.type === 'bundle') { const b = bundleAvailable(i); return b == null ? '' : `<span class="muted" title="Dapat dirakit dari komponen">${_nf.format(b)}</span>`; } if (i.type !== 'inventory') return ''; const q = qtyOnHand(i); return `<span class="${q <= 0 ? 'neg' : q <= (num(i.reorder) || 5) ? 'warn' : ''}">${_nf.format(q)}</span>`; } },
       { h: 'Tindakan', cls: 'right', f: i => `<button class="btn sm link" data-item="${i.id}">Ubah</button>` },
     ], list, { empty: 'Belum ada produk atau layanan.' });
 }
