@@ -116,6 +116,7 @@ route('/leases', p => pageLeases(p), 'banking');
 route('/time-deposits', p => pageTimeDeposits(p), 'banking');
 route('/giro', p => pageGiro(p), 'banking');
 route('/allocations', p => pageAllocations(p), 'accounting');
+route('/frameworks', p => pageFrameworks(p), 'accounting');
 route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 

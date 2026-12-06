@@ -688,3 +688,15 @@ tr.row-warn td { background: color-mix(in srgb, var(--neg) 6%, transparent); }
 .check.inline { display: inline-flex; margin-right: 10px; }
 @media (max-width: 760px) { .kanban { grid-template-columns: repeat(6, 78vw); } }
 .kpis.row { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); margin: 4px 0 14px; }
+
+/* Batch W: e-Meterai, CaLK */
+.pd-meterai { display: flex; justify-content: flex-end; margin-top: 12px; }
+.mt-box { width: 150px; min-height: 70px; border: 1px dashed #b6becc; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; text-align: center; padding: 6px; color: #333; }
+.mt-box.empty { color: #8a94a6; }
+.mt-box .mono { font-size: 9px; word-break: break-all; }
+.calk h4 { margin: 18px 0 6px; }
+.calk p { margin: 4px 0; line-height: 1.55; }
+.seg { flex-wrap: wrap; max-width: 100%; }
+.seg a { white-space: nowrap; }
+.chk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 4px 14px; margin: 4px 0 10px; }
+.chk-grid .check { font-size: 13px; }

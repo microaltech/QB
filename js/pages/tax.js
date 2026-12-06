@@ -2,6 +2,8 @@
 /* =========================================================
    Pajak: PPN Keluaran vs Masukan, PPh dipotong, Faktur Pajak
    ========================================================= */
+/* Tampilan pajak tambahan: TAX_VIEW_FN[view] = (params, head) => html */
+const TAX_VIEW_FN = {};
 const TAX_VIEWS = [['ppn', 'PPN'], ['pph', 'PPh dipotong'], ['fp', 'Faktur Pajak'], ['fiscal', 'Koreksi fiskal & PPh Badan']];
 /* Rekap PPN per masa (bulan) untuk satu tahun */
 function ppnByMonth(year) {
@@ -52,6 +54,7 @@ function pageTax(params) {
   if (view === 'umkm') return umkmView(params, head);
   if (view === 'nr') return notaReturView(params, head);
   if (view === 'fpin') return fpInView(params, head);
+  if (TAX_VIEW_FN[view]) return TAX_VIEW_FN[view](params, head);
   const tax = sysAcct('tax'), vin = sysAcct('vat_in');
   if (view === 'ppn') {
     const rows = ppnByMonth(year);
