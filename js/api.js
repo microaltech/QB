@@ -260,6 +260,7 @@ function showAuth(msg = '', mode = 'login') {
     finally { btn.disabled = false; }
   });
   setTimeout(() => $('input', f)?.focus(), 30);
+  if (typeof authExtras === 'function') authExtras(el);
 }
 function enterApp() {
   document.body.classList.remove('auth-mode');

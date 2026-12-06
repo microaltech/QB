@@ -6,7 +6,8 @@ function settingsTabs(active) {
   const t = [['#/settings', 'Perusahaan'], ['#/doc-settings', 'Tampilan dokumen'], ['#/import', 'Impor data'], ['#/migrate', 'Migrasi'], ['#/backups', 'Cadangan']];
   if (isRemote()) {
     if (can('admin')) t.push(['#/email-settings', 'Email'], ['#/owner-summary', 'Ringkasan bulanan'], ['#/integrations', 'Integrasi &amp; pembayaran'], ['#/users', 'Pengguna &amp; peran'], ['#/group', 'Grup &amp; konsolidasi'], ['#/audit', 'Riwayat aktivitas']);
-    t.push(['#/profile', 'Profil saya']);
+    if (can('admin')) t.push(['#/data-feeds', 'Feed data']);
+    t.push(['#/profile', 'Profil saya'], ['#/security', 'Keamanan &amp; perangkat'], ['#/accountant', 'Portal akuntan']);
   }
   return tabs(t, active);
 }

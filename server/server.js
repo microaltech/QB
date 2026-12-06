@@ -14,6 +14,7 @@ const mail = require('./mail');
 const R = require('./render');
 const RV = require('./reportvm');
 const AI = require('./ai');
+const EXTRAS = require('./extras');
 
 const ROOT = path.resolve(__dirname, '..');
 const ROLES = ['admin', 'standard', 'viewer'];
@@ -35,7 +36,7 @@ const KEEP_AUTO_SNAPSHOTS = 14, KEEP_SNAPSHOTS = 60;
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const bad = msg => new HttpError(400, msg);
 
-function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bukukas.db'), cookieSecure = process.env.COOKIE_SECURE === '1', publicUrl = process.env.PUBLIC_URL || '', timers = true, gatewayBase = null, hookFetch = null } = {}) {
+function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bukukas.db'), cookieSecure = process.env.COOKIE_SECURE === '1', publicUrl = process.env.PUBLIC_URL || '', timers = true, gatewayBase = null, hookFetch = null, extFetch = null, googleClientId, googleClientSecret, trustProxy } = {}) {
   const db = open(dbFile);
   A.purgeExpired(db);
   const purgeTimer = setInterval(() => A.purgeExpired(db), 3600000);
@@ -48,7 +49,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
 
   /* ---------- helper ---------- */
   const parseJ = (s, d) => { try { return s ? JSON.parse(s) : d; } catch (_) { return d; } };
-  const publicUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, created_at: u.created_at, last_login: u.last_login, totp: !!u.totp_enabled, perms: parseJ(u.perms, null), access: P.effective(u), backupLeft: parseJ(u.backup_codes, []).length });
+  const publicUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, created_at: u.created_at, last_login: u.last_login, totp: !!u.totp_enabled, perms: parseJ(u.perms, null), access: P.effective(u), backupLeft: parseJ(u.backup_codes, []).length, accountant: !!u.accountant, google: !!u.google_sub });
   /* Data gaji disamarkan bagi pengguna tanpa akses modul gaji: buku besar tetap utuh (total), rincian per karyawan disembunyikan */
   const PAYROLL_SECRET = ['base', 'allowance', 'nik', 'npwp', 'bank', 'bankAcct', 'priorBruto', 'priorPph21', 'priorIuran', 'phone', 'commissionPct'];
   function redact(user, coll, data) {
@@ -117,7 +118,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
 
   on('GET', '/api/health', false, () => ({ ok: true, app: 'bukukas' }));
 
-  on('POST', '/api/auth/register', false, ({ body, res }) => {
+  on('POST', '/api/auth/register', false, ({ body, res, req }) => {
     const { companyName, name, email, password } = body;
     if (!String(companyName || '').trim()) throw bad('Nama perusahaan wajib diisi');
     if (!String(name || '').trim()) throw bad('Nama wajib diisi');
@@ -133,11 +134,12 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(uid);
     audit(u, 'register', null, null, 'Perusahaan dibuat');
     const s = A.createSession(db, uid);
+    EXT.sessionMeta(s.token, req, 'password');
     res.setHeader('Set-Cookie', A.sessionCookie(s.token, s.expires, cookieSecure));
     return { user: publicUser(u), company: companyOut(getCompany(cid)) };
   });
 
-  on('POST', '/api/auth/login', false, ({ body, res, ip }) => {
+  on('POST', '/api/auth/login', false, ({ body, res, ip, req }) => {
     const email = String(body.email || '').trim(), key = ip + '|' + email.toLowerCase();
     if (A.loginBlocked(key)) throw new HttpError(429, 'Terlalu banyak percobaan login. Coba lagi dalam 15 menit.');
     const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
@@ -150,10 +152,12 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
         audit(u, '2fa', 'users', u.id, 'Masuk memakai kode cadangan');
       }
     }
+    EXT.checkIp(u.company_id, ip);
     A.loginOk(key);
     db.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(now(), u.id);
     audit(u, 'login');
     const s = A.createSession(db, u.id);
+    EXT.sessionMeta(s.token, req, 'password');
     res.setHeader('Set-Cookie', A.sessionCookie(s.token, s.expires, cookieSecure));
     return { user: publicUser(u), company: companyOut(getCompany(u.company_id)) };
   });
@@ -282,7 +286,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const action = cur && !cur.deleted ? 'update' : 'create';
     if (!QUIET_AUDIT.has(coll)) audit(user, action, coll, id, summarize(coll, data));
     history(user, coll, id, rev, action, data);
-    if (ctx) (ctx.changes || (ctx.changes = [])).push({ coll, id, action, data });
+    if (ctx) (ctx.changes || (ctx.changes = [])).push({ coll, id, action, data, by: user.id, prev: cur && !cur.deleted ? JSON.parse(cur.data) : null });
     return { coll, record: redact(user, coll, data), rev, renumberedFrom: renumbered };
   }
   function deleteRecord(user, coll, id, baseRev, ctx) {
@@ -1254,6 +1258,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   function fireHooks(cid, changes) {
     if (!changes || !changes.length) return;
     try { intercoSync(cid, changes); } catch (e) { console.error(e); }
+    try { EXT.onChanges(cid, changes); } catch (e) { console.error(e); }
     const hooks = db.prepare('SELECT * FROM webhooks WHERE company_id = ? AND active = 1').all(cid);
     if (!hooks.length) return;
     for (const h of hooks) {
@@ -1832,6 +1837,8 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     });
   }
 
+  const EXT = EXTRAS.init({ db, on, A, HttpError, bad, audit, getCompany, kvGet, kvSet, needRole, now, exportData, RV, raw, publicUser, companyOut, settingsOf, useBackupCode, cookieSecure, publicUrl,
+    fetch: extFetch || undefined, googleClientId, googleClientSecret, trustProxy });
   async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
     const pm = url.pathname.match(/^\/p\/([^/]+)$/);
@@ -1868,6 +1875,9 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
       req.resume();
       try { return await createPayment(req, res, decodeURIComponent(pp[1])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
     }
+    if (/^\/(auth\/google|inbound\/|feed\/)/.test(url.pathname)) {
+      try { if (await EXT.handleRaw(req, res, url)) return; } catch (e) { console.error(e); if (!res.headersSent) { res.writeHead(500); } return res.end(); }
+    }
     if (!url.pathname.startsWith('/api/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
       return serveStatic(req, res, url.pathname);
@@ -1881,12 +1891,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
       const token = A.parseCookies(req.headers.cookie)[A.COOKIE];
       let user = null;
       if (route.auth) {
-        user = A.sessionUser(db, token) || apiKeyUser(req);
+        const su = A.sessionUser(db, token);
+        user = su ? EXT.effectiveUser(su, token, req) : apiKeyUser(req);
         if (!user) throw new HttpError(401, 'Sesi berakhir, silakan masuk lagi');
+        if (!/^\/api\/(auth\/logout|me\/switch|accountant\/clients)$/.test(url.pathname)) EXT.checkIp(user.company_id, EXT.clientIp(req));
         if (user.apiKey && /^\/api\/(me|users|audit|backups|company|email\/settings)(\/|$)/.test(url.pathname) && !(req.method === 'GET' && url.pathname === '/api/me')) throw new HttpError(403, 'Tidak tersedia untuk API key');
       }
       const body = req.method === 'GET' ? {} : await readBody(req);
-      const ip = req.socket.remoteAddress || '';
+      const ip = EXT.clientIp(req);
       let override = null;
       try { override = req.headers['x-close-override'] ? decodeURIComponent(String(req.headers['x-close-override'])) : null; } catch (_) { override = null; }
       const ctx = { override, closeOk: false, changes: [] };

@@ -102,6 +102,11 @@ route('/shifts', p => pageShifts(p), 'pos');
 route('/loyalty', p => pageLoyalty(p), 'sales');
 route('/late-fees', () => pageLateFees(), 'sales');
 route('/project-budgets', p => pageProjectBudgets(p), 'accounting');
+route('/accountant', () => pageAccountant(), 'settings');
+route('/security', () => pageSecurity(), 'settings');
+route('/data-feeds', () => pageDataFeeds(), 'settings');
+route('/doc-inbox', () => pageDocInbox(), 'expenses');
+route('/cash-sim', p => pageCashSim(p), 'accounting');
 route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 
@@ -111,7 +116,7 @@ function buildChrome() {
   updateChrome();
 }
 function updateChrome() {
-  $('#company-name').textContent = DB.company.name;
+  $('#company-name').innerHTML = esc(DB.company.name) + (isRemote() && API.user?.accountant ? ` <a class="pill acct-pill" href="#/accountant" title="Anda membuka perusahaan klien">Akuntan</a>` : '');
   document.title = DB.company.name + ' · BukuKas';
   const um = $('#user-menu');
   if (isRemote() && API.user) {
@@ -119,7 +124,7 @@ function updateChrome() {
     const initials = u.name.split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase();
     um.innerHTML = `<div class="dropdown"><button class="avatar" data-dd title="${esc(u.name)}">${esc(initials)}</button>
       <div class="dd-menu"><div class="dd-info"><b>${esc(u.name)}</b><span class="muted small">${esc(u.email)}</span><span class="pill role-${u.role}">${ROLE_LABEL[u.role]}</span></div>
-      <a href="#/profile">Profil saya</a>${can('admin') ? '<a href="#/users">Pengguna &amp; peran</a><a href="#/audit">Riwayat aktivitas</a>' : ''}<button data-logout>Keluar</button></div></div>`;
+      <a href="#/profile">Profil saya</a><a href="#/security">Keamanan &amp; perangkat</a><a href="#/accountant">Portal akuntan</a>${can('admin') ? '<a href="#/users">Pengguna &amp; peran</a><a href="#/audit">Riwayat aktivitas</a>' : ''}<button data-logout>Keluar</button></div></div>`;
     $('.side-foot').textContent = 'Tersinkron dengan server';
   } else { um.innerHTML = ''; $('.side-foot').textContent = 'Mode lokal · data di browser ini'; }
   applyNavPerms();
