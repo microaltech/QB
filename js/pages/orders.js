@@ -219,7 +219,7 @@ async function bulkStatements() {
 
 /* ---------- Kasir (POS) ---------- */
 let POS = null;
-function posState() { if (!POS) POS = { cart: [], customerId: '', method: 'Tunai', depositAcct: firstBank(), q: '', paid: '' }; return POS; }
+function posState() { if (!POS) POS = { cart: [], adj: [], customerId: '', method: 'Tunai', depositAcct: firstBank(), q: '', paid: '' }; return POS; }
 function pagePOS() {
   const s = posState();
   afterRender(bindPOS);
@@ -234,9 +234,16 @@ function posGrid(q) {
   const items = DB.items.filter(i => i.active !== false && (!q || [i.name, i.sku, i.barcode].some(x => String(x || '').toLowerCase().includes(q)))).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 60);
   return items.map(i => { const st = i.type === 'inventory' ? qtyOnHand(i) : i.type === 'bundle' ? bundleAvailable(i) : null; return `<button class="pos-item" data-pos-add="${i.id}"><b>${esc(i.name)}</b><span>${money(i.price)}</span>${st != null ? `<small class="${st <= 0 ? 'neg' : 'muted'}">Stok ${_nf.format(st)}</small>` : ''}</button>`; }).join('') || '<div class="empty">Produk tidak ditemukan.</div>';
 }
-function posTotals() {
+/* Baris keranjang + penyesuaian (voucher, kartu hadiah, poin) sebagai baris negatif tanpa pajak */
+const POS_ADJ_LINES = [];
+function posLines() {
   const s = posState();
-  return salesTotals({ lines: s.cart.map(c => ({ qty: c.qty, rate: c.rate, taxable: c.taxable })), discountPct: 0, taxRate: DB.company.taxRate });
+  const lines = s.cart.map(c => ({ itemId: c.itemId, desc: c.name, qty: c.qty, rate: c.rate, taxable: c.taxable }));
+  for (const f of POS_ADJ_LINES) lines.push(...f(s, lines));
+  return lines;
+}
+function posTotals() {
+  return salesTotals({ lines: posLines(), discountPct: 0, taxRate: DB.company.taxRate });
 }
 function drawPOSCart() {
   const s = posState(), box = $('[data-poscart]'); if (!box) return;
@@ -251,6 +258,7 @@ function drawPOSCart() {
       ${field('Masuk ke', `<select class="input" data-pos-f="depositAcct">${acctOptions(s.depositAcct, isPayAcct, null)}</select>`)}
       ${field('Dibayar', `<input class="input num" type="number" step="any" data-pos-f="paid" value="${esc(s.paid)}" placeholder="${round2(t.total)}">`)}
     </div>
+    ${typeof posExtraHTML === 'function' ? posExtraHTML(s, t) : ''}
     ${s.method === 'Tunai' && num(s.paid) ? `<div class="pos-change ${change < 0 ? 'neg' : ''}">${change < 0 ? 'Kurang' : 'Kembalian'} <b>${money(Math.abs(change))}</b></div>` : ''}
     <div class="pos-quick">${[t.total, Math.ceil(t.total / 50000) * 50000, Math.ceil(t.total / 100000) * 100000].filter((v, i, a) => v > 0 && a.indexOf(v) === i).map(v => `<button class="btn sm" data-pos-paid="${v}">${money(v)}</button>`).join('')}</div>
     <button class="btn primary block" data-pos-pay ${s.cart.length ? '' : 'disabled'}>${icon('check', 16)} Bayar ${money(t.total)}</button>`;
@@ -271,7 +279,7 @@ function bindPOS() {
     if ((el = e.target.closest('[data-pos-inc]'))) { s.cart[+el.dataset.posInc].qty++; return drawPOSCart(); }
     if ((el = e.target.closest('[data-pos-dec]'))) { const c = s.cart[+el.dataset.posDec]; c.qty--; if (c.qty <= 0) s.cart.splice(+el.dataset.posDec, 1); return drawPOSCart(); }
     if ((el = e.target.closest('[data-pos-paid]'))) { s.paid = el.dataset.posPaid; return drawPOSCart(); }
-    if (e.target.closest('[data-pos-clear]')) { s.cart = []; s.paid = ''; return drawPOSCart(); }
+    if (e.target.closest('[data-pos-clear]')) { s.cart = []; s.adj = []; s.paid = ''; return drawPOSCart(); }
     if (e.target.closest('[data-pos-pay]')) return posCheckout();
   });
   root.addEventListener('change', e => {
@@ -294,6 +302,7 @@ async function posCheckout() {
   const t = posTotals();
   if (s.method === 'Tunai' && s.paid !== '' && num(s.paid) < t.total - 0.004) { toast('Uang yang dibayar kurang', 'err'); return; }
   if (!await closeGuard([todayISO()])) return;
+  if (typeof posBeforeCheckout === 'function' && !(await posBeforeCheckout(s, t))) return;
   let cust = s.customerId;
   const ops = [];
   if (!cust) {
@@ -301,11 +310,12 @@ async function posCheckout() {
     if (!walk) { walk = { id: uid(), name: 'Pelanggan Umum (Kasir)', posDefault: true, terms: 0, active: true }; ops.push({ coll: 'customers', data: walk }); }
     cust = walk.id;
   }
-  const doc = { id: uid(), created: new Date().toISOString(), number: nextNumber('salesReceipt'), date: todayISO(), customerId: cust, method: s.method, depositAcct: s.depositAcct, taxRate: DB.company.taxRate, discountPct: 0, posSale: true, memo: 'Penjualan kasir', note: '', lines: s.cart.map(c => ({ itemId: c.itemId, desc: c.name, qty: c.qty, rate: c.rate, taxable: c.taxable })), paidCash: num(s.paid) || round2(t.total), warehouseId: defaultWh() };
+  const doc = { id: uid(), created: new Date().toISOString(), number: nextNumber('salesReceipt'), date: todayISO(), customerId: cust, method: s.method, depositAcct: s.depositAcct, taxRate: DB.company.taxRate, discountPct: 0, posSale: true, memo: 'Penjualan kasir', note: '', lines: posLines(), paidCash: num(s.paid) || round2(t.total), warehouseId: defaultWh() };
+  if (typeof posDecorateSale === 'function') posDecorateSale(doc, s);
   ops.push({ coll: 'salesReceipts', data: doc });
   try { await commitBatch(ops, 'Penjualan kasir ' + doc.number); bumpNumber('salesReceipt', doc.number); } catch (e) { toast(errMsg(e), 'err'); return; }
   const saved = getTxn('salesReceipt', doc.id) || doc;
-  POS.cart = []; POS.paid = ''; POS.customerId = '';
+  POS.cart = []; POS.adj = []; POS.paid = ''; POS.customerId = '';
   toast(`Penjualan ${doc.number} tersimpan`);
   printReceipt(saved);
   drawPOSCart(); const g = $('[data-posgrid]'); if (g) g.innerHTML = posGrid(POS.q);
@@ -317,7 +327,7 @@ function printReceipt(d) {
     ${d.lines.map(l => `<div>${esc(l.desc)}</div><div>&nbsp;${_nf.format(l.qty)} x ${_nf.format(l.rate)}<span class="r">${_nf.format(l.qty * l.rate)}</span></div>`).join('')}<hr>
     <div>Subtotal<span class="r">${_nf.format(t.subtotal)}</span></div><div>${esc(co.taxName || 'PPN')} ${num(d.taxRate)}%<span class="r">${_nf.format(t.tax)}</span></div>
     <div><b>TOTAL</b><span class="r"><b>${_nf.format(t.total)}</b></span></div><div>${esc(d.method)}<span class="r">${_nf.format(d.paidCash || t.total)}</span></div>
-    ${num(d.paidCash) > t.total ? `<div>Kembali<span class="r">${_nf.format(d.paidCash - t.total)}</span></div>` : ''}<hr><div class="c">Terima kasih</div></div>`;
+    ${num(d.paidCash) > t.total ? `<div>Kembali<span class="r">${_nf.format(d.paidCash - t.total)}</span></div>` : ''}${typeof posReceiptExtra === 'function' ? posReceiptExtra(d) : ''}<hr><div class="c">Terima kasih</div></div>`;
   const m = openModal({ title: 'Struk ' + esc(d.number), size: 'sm', body: html, cls: 'printable print-receipt', footer: `<button class="btn" data-close>Tutup</button><button class="btn primary" data-print>${icon('print', 16)} Cetak struk</button>` });
   $('[data-print]', m.el).onclick = () => window.print();
 }

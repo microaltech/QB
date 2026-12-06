@@ -620,3 +620,19 @@ html[lang=id] .lang-switch [data-set-lang=id], html[lang=en] .lang-switch [data-
 .count-scan .cs-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .count-scan .btn.big { padding: 14px 22px; font-size: 16px; }
 @media (max-width: 700px) { .count-scan .cs-actions .btn { flex: 1 1 100%; justify-content: center; } }
+/* Batch S: shift kasir, voucher/poin, kartu hadiah, cicilan */
+.shift-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-radius: 8px; background: var(--bg); font-size: 13px; margin-bottom: 8px; }
+.shift-bar span { flex: 1 1 200px; min-width: 0; }
+.shift-bar.ok { background: color-mix(in srgb, var(--pos) 10%, transparent); }
+.shift-bar.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
+.pos-adj { margin: 8px 0; display: grid; gap: 6px; }
+.pos-adj .pos-code { display: flex; gap: 6px; }
+.pos-adj .pos-code .input { flex: 1; min-width: 0; }
+.pos-adj-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; padding: 4px 8px; border: 1px dashed var(--border-soft); border-radius: 6px; }
+.denoms td { padding: 3px 6px; } .denoms .input { width: 90px; }
+.gift-card { max-width: 360px; margin: 0 auto; padding: 22px; border-radius: 14px; text-align: center; border: 2px solid var(--primary, #2c7a4b); display: grid; gap: 8px; justify-items: center; }
+.gift-card .gc-co { font-weight: 700; font-size: 15px; } .gift-card .gc-title { letter-spacing: .2em; font-size: 12px; color: var(--muted); }
+.gift-card .gc-val { font-size: 28px; font-weight: 700; } .gift-card .gc-code { font-size: 15px; letter-spacing: .1em; } .gift-card .gc-exp { font-size: 12px; color: var(--muted); }
+.inst-box { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 8px 0; }
+.inst-box .inst-fields { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; } .inst-box .inst-fields[hidden] { display: none; }
+.inst-box [data-inst-prev] { flex-basis: 100%; }

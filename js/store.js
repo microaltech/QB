@@ -47,6 +47,7 @@ const TXN_TYPES = {
   expenseClaim: { label: 'Klaim Biaya', prefix: 'KB-' },
   goodsReceipt: { label: 'Penerimaan Barang', prefix: 'PB-' },
   requisition: { label: 'Permintaan Pembelian', prefix: 'PR-' },
+  shift: { label: 'Shift Kasir', prefix: 'SH-' },
   production: { label: 'Produksi', prefix: 'PRD-' },
   landedCost: { label: 'Biaya Pendaratan', prefix: 'LC-' },
   employeeLoan: { label: 'Kasbon Karyawan', prefix: 'KSB-' },
@@ -56,7 +57,7 @@ const COLLECTION = {
   bill: 'bills', billPayment: 'billPayments', vendorCredit: 'vendorCredits', purchaseOrder: 'purchaseOrders',
   expense: 'expenses', deposit: 'deposits', transfer: 'transfers', journal: 'journals',
   salesOrder: 'salesOrders', delivery: 'deliveries', stockTransfer: 'stockTransfers', stockAdjustment: 'stockAdjustments', payrun: 'payruns', expenseClaim: 'expenseClaims',
-  goodsReceipt: 'goodsReceipts', requisition: 'requisitions', production: 'productions', landedCost: 'landedCosts', employeeLoan: 'employeeLoans'
+  goodsReceipt: 'goodsReceipts', requisition: 'requisitions', shift: 'shifts', production: 'productions', landedCost: 'landedCosts', employeeLoan: 'employeeLoans'
 };
 /* Titik ekstensi modul tambahan: posting buku besar, mutasi stok, daftar transaksi */
 const LEDGER_EXT = [], STOCK_EXT = [], TXN_EXT = [];
