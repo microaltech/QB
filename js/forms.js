@@ -925,6 +925,7 @@ function openItemForm(id, onSaved) {
       <div class="muted small" style="align-self:end;padding-bottom:10px">${src && src.type === 'inventory' ? 'Stok saat ini: <b>' + qtyOnHand(src) + '</b>' + (DB.warehouses.length > 1 ? ' (stok awal masuk ke ' + esc(whName(defaultWh())) + ')' : '') : 'Nilai stok awal sebaiknya dicatat lewat jurnal saldo awal.'}</div>
       ${field('Stok minimum (titik pesan ulang)', `<input class="input num" type="number" step="any" min="0" name="reorder" value="${num(it.reorder) || ''}" placeholder="5">`)}<div></div></div>
     <div data-bundle class="span2">${bundleEditor(it)}</div>
+    ${ITEM_EXT.map(x => x.fields ? x.fields(it, src) : '').join('')}
     ${field('Kode barang/jasa Coretax', `<input class="input" name="coretaxCode" value="${esc(it.coretaxCode || '')}" placeholder="mis. 000000">`)}
     ${field('Satuan (Coretax)', `<input class="input" name="unit" value="${esc(it.unit || '')}" placeholder="UM.0018 (Pcs)">`)}
     <label class="check"><input type="checkbox" name="taxable" ${it.taxable !== false ? 'checked' : ''}> Kena pajak (${esc(DB.company.taxName)})</label>
@@ -935,6 +936,7 @@ function openItemForm(id, onSaved) {
   const sync = () => { $('[data-inv]', f).style.display = f.type.value === 'inventory' ? '' : 'none'; $('[data-bundle]', f).style.display = f.type.value === 'bundle' ? '' : 'none'; f.cost.closest('.field').style.display = f.type.value === 'bundle' ? 'none' : ''; };
   bindBundleEditor(f, id);
   f.type.addEventListener('change', sync); sync();
+  for (const x of ITEM_EXT) if (x.bind) x.bind(f, src);
   $('[data-ok]', m.el).onclick = async () => {
     const d = formData(f);
     if (!d.name.trim()) { toast('Nama wajib diisi', 'err'); return; }
@@ -944,6 +946,7 @@ function openItemForm(id, onSaved) {
       if (!out.components.length) { toast('Paket harus memiliki minimal satu komponen', 'err'); return; }
       out.cost = unitCost(out);
     } else delete out.components;
+    for (const x of ITEM_EXT) if (x.read && x.read(f, out, d) === false) return;
     try { out = await putRecord('items', out); } catch (e) { toast(errMsg(e), 'err'); return; }
     toast('Produk/layanan tersimpan'); m.close();
     if (onSaved) onSaved(out); else refresh();

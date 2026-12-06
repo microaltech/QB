@@ -3,7 +3,7 @@
    Persediaan: multi-gudang, transfer stok, stok opname,
    paket/rakitan, kartu stok
    ========================================================= */
-const INV_TABS = [['#/stock', 'Stok per gudang'], ['#/stock-transfers', 'Transfer stok'], ['#/stock-counts', 'Stok opname'], ['#/warehouses', 'Gudang'], ['#/products', 'Produk &amp; Layanan']];
+const INV_TABS = [['#/stock', 'Stok per gudang'], ['#/stock-transfers', 'Transfer stok'], ['#/stock-counts', 'Stok opname'], ['#/warehouses', 'Gudang'], ['#/labels', 'Label barcode'], ['#/products', 'Produk &amp; Layanan']];
 const whList = () => DB.warehouses.length ? DB.warehouses.filter(w => w.active !== false) : [{ id: 'main', name: 'Gudang utama' }];
 const reorderOf = it => num(it.reorder) || 5;
 const stockItems = () => DB.items.filter(i => i.type === 'inventory' && i.active !== false).sort((a, b) => a.name.localeCompare(b.name));
@@ -166,7 +166,7 @@ function openStockCountForm(id, preset = {}) {
   const body = `<form onsubmit="return false"><div class="grid g4">
       ${field('Gudang', `<select class="input" name="warehouseId" ${src ? 'disabled' : ''}>${whOptions(a.warehouseId)}</select>`)}${field('Tanggal hitung', `<input class="input" type="date" name="date" value="${a.date}">`)}
       ${field('No.', `<input class="input" name="number" value="${esc(a.number || '')}">`)}${field('Akun selisih', `<select class="input" name="acct">${acctOptions(a.acct, x => ['cogs', 'expense', 'oe', 'oi'].includes(x.type), null)}</select>`)}</div>
-    <div class="filters"><input class="input" data-cfilter placeholder="Saring produk"><label class="check"><input type="checkbox" data-conly> Hanya yang berselisih</label><div class="grow"></div><button class="btn sm" type="button" data-cfill>Isi hitungan = stok sistem</button></div>
+    <div class="filters"><input class="input" data-cfilter placeholder="Saring produk"><label class="check"><input type="checkbox" data-conly> Hanya yang berselisih</label><div class="grow"></div><button class="btn sm" type="button" data-cscan>${icon('camera', 14)} Pindai (+1 per scan)</button><button class="btn sm" type="button" data-cfill>Isi hitungan = stok sistem</button></div>
     <div class="table-wrap" style="max-height:52vh"><table class="table"><thead><tr><th>Produk</th><th class="num">Stok sistem</th><th class="num" style="width:150px">Hitungan fisik</th><th class="num">Selisih</th><th class="num">Nilai selisih</th></tr></thead><tbody data-rows></tbody>
       <tfoot><tr><td colspan="4" class="right"><b>Total nilai selisih</b></td><td class="num"><b data-ctotal></b></td></tr></tfoot></table></div>
     ${field('Memo', `<input class="input" name="memo" value="${esc(a.memo || '')}">`)}</form>`;
@@ -193,6 +193,11 @@ function openStockCountForm(id, preset = {}) {
     $('[data-ctotal]', f).textContent = money(tot);
   };
   f.addEventListener('input', recalc); f.warehouseId.addEventListener('change', draw); $('[data-conly]', f).addEventListener('change', recalc);
+  $('[data-cscan]', f).onclick = () => openScanner(code => {
+    const it = itemByCode(code), tr = it && $(`tr[data-item-row="${it.id}"]`, tb);
+    if (!tr) { toast('Kode ' + code + ' bukan produk persediaan', 'err'); return; }
+    const i = $('[name=cnt]', tr); i.value = round2(num(i.value) + 1); recalc(); toast(`${it.name}: ${i.value}`);
+  }, { title: 'Pindai untuk menghitung', continuous: true });
   $('[data-cfill]', f).onclick = () => { $$('tr[data-item-row]', tb).forEach(tr => { const i = $('[name=cnt]', tr); if (i.value === '') i.value = tr.dataset.sys; }); recalc(); };
   draw();
   const pr = $('[data-act=print]', m.el); if (pr) pr.onclick = () => printCountSheet(f.warehouseId.value);

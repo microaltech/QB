@@ -69,6 +69,7 @@ route('/pos', () => pagePOS(), 'pos');
 route('/doc-settings', () => pageDocSettings(), 'settings');
 route('/import', p => pageImport(p), 'settings');
 route('/integrations', () => pageIntegrations(), 'settings');
+route('/labels', p => pageLabels(p), 'inventory');
 
 
 function buildChrome() {
@@ -88,11 +89,13 @@ function updateChrome() {
       <a href="#/profile">Profil saya</a>${can('admin') ? '<a href="#/users">Pengguna &amp; peran</a><a href="#/audit">Riwayat aktivitas</a>' : ''}<button data-logout>Keluar</button></div></div>`;
     $('.side-foot').textContent = 'Tersinkron dengan server';
   } else { um.innerHTML = ''; $('.side-foot').textContent = 'Mode lokal · data di browser ini'; }
+  applyNavPerms();
 }
 
 function startNew(t, partyId) {
   $('#new-menu').classList.remove('open');
   if (!can('write')) { toast('Peran Anda hanya dapat melihat data', 'err'); return; }
+  if (!canMod(typeModule(t), 'edit')) { toast('Anda tidak memiliki akses ubah untuk modul ini', 'err'); return; }
   const party = partyId || '';
   switch (t) {
     case 'customer': return openContactForm('customer');
@@ -282,6 +285,7 @@ function handleBizClick(t, e) {
     ['[data-rpt-sched]', x => A(() => openReportSchedule(x.dataset.rptSched))],
     ['[data-coretax]', x => { exportCoretax(x.dataset.coretax); return true; }],
     ['[data-quick-receipt]', () => { quickReceipt(); return true; }],
+    ['[data-bupot]', () => { exportBupot(); return true; }],
   ];
   for (const [sel, fn] of H) if ((el = t.closest(sel))) return fn(el) !== false;
   return false;

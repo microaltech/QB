@@ -162,6 +162,10 @@ function render() {
       currentRoute = { path, params, args: m.slice(1).map(decodeURIComponent) };
       $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.nav === r.nav));
       const main = $('#main');
+      if (typeof routeAllowed === 'function' && !routeAllowed(r.nav)) {
+        if (path === '/dashboard') { location.hash = '#' + firstAllowedRoute(); return; }
+        main.innerHTML = noAccessPage(); main.dataset.page = r.nav; return;
+      }
       try { main.innerHTML = r.handler(...currentRoute.args, params) || ''; }
       catch (e) { console.error(e); main.innerHTML = `<div class="empty">Terjadi kesalahan: ${esc(e.message)}</div>`; }
       main.dataset.page = r.nav;

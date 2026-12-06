@@ -97,6 +97,8 @@ function open(file) {
   const ucols = db.prepare('PRAGMA table_info(users)').all().map(c => c.name);
   if (!ucols.includes('totp_secret')) db.exec('ALTER TABLE users ADD COLUMN totp_secret TEXT');
   if (!ucols.includes('totp_enabled')) db.exec('ALTER TABLE users ADD COLUMN totp_enabled INTEGER NOT NULL DEFAULT 0');
+  if (!ucols.includes('perms')) db.exec('ALTER TABLE users ADD COLUMN perms TEXT');
+  if (!ucols.includes('backup_codes')) db.exec('ALTER TABLE users ADD COLUMN backup_codes TEXT');
   return db;
 }
 

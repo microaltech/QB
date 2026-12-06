@@ -258,6 +258,7 @@ function seedBiz(db, T, ri, nextNo) {
     ];
     // Penghasilan Januari s.d. sebelum penggajian pertama di BukuKas (saldo awal PPh 21)
     const first = addMonths(T, -2).slice(0, 7), yr = first.slice(0, 4);
+    db.employees.forEach((e, i) => { e.nik = e.nik || '317101010180000' + (i + 1); });
     for (const e of db.employees) {
       Object.assign(e, { priorYear: yr, priorBruto: 0, priorPph21: 0, priorIuran: 0 });
       for (let mth = 1; mth < +first.slice(5); mth++) {
