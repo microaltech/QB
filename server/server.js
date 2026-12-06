@@ -16,6 +16,7 @@ const RV = require('./reportvm');
 
 const ROOT = path.resolve(__dirname, '..');
 const ROLES = ['admin', 'standard', 'viewer'];
+const P = require('../js/perms.js');
 const ROLE_LABEL = { admin: 'Admin', standard: 'Standar', viewer: 'Hanya lihat' };
 const QUIET_AUDIT = new Set(['bankLines']); // terlalu banyak; diringkas lewat audit 'bulk'
 const MAX_BODY = 25 * 1024 * 1024;
@@ -44,7 +45,21 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   if (bootTimer) bootTimer.unref();
 
   /* ---------- helper ---------- */
-  const publicUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, created_at: u.created_at, last_login: u.last_login, totp: !!u.totp_enabled });
+  const parseJ = (s, d) => { try { return s ? JSON.parse(s) : d; } catch (_) { return d; } };
+  const publicUser = u => ({ id: u.id, name: u.name, email: u.email, role: u.role, active: !!u.active, created_at: u.created_at, last_login: u.last_login, totp: !!u.totp_enabled, perms: parseJ(u.perms, null), access: P.effective(u), backupLeft: parseJ(u.backup_codes, []).length });
+  /* Data gaji disamarkan bagi pengguna tanpa akses modul gaji: buku besar tetap utuh (total), rincian per karyawan disembunyikan */
+  const PAYROLL_SECRET = ['base', 'allowance', 'nik', 'npwp', 'bank', 'bankAcct', 'priorBruto', 'priorPph21', 'priorIuran', 'phone', 'commissionPct'];
+  function redact(user, coll, data) {
+    if (!data || P.effective(user).payroll !== 'none') return data;
+    if (coll === 'employees') { const o = { ...data, redacted: true }; for (const k of PAYROLL_SECRET) delete o[k]; return o; }
+    if (coll === 'payruns') {
+      const agg = { employeeId: '', name: 'Total (rincian disembunyikan)' };
+      for (const l of data.lines || []) for (const [k, v] of Object.entries(l)) if (typeof v === 'number') agg[k] = Math.round(((agg[k] || 0) + v) * 100) / 100;
+      return { ...data, lines: data.lines && data.lines.length ? [agg] : [], redacted: true };
+    }
+    return data;
+  }
+  const needWrite = (user, coll, data) => { if (!P.canWrite(user, coll, data)) throw new HttpError(403, `Anda tidak memiliki akses ubah untuk modul ${P.MODULES[P.COLL_MODULE[coll]] || coll}`); };
   const getCompany = id => db.prepare('SELECT * FROM companies WHERE id = ?').get(id);
   const companyOut = c => ({ id: c.id, name: c.name, settings: JSON.parse(c.settings), rev: c.rev, epoch: c.epoch, hasClosePass: !!c.close_hash });
   const settingsOf = cid => JSON.parse(getCompany(cid).settings || '{}');
@@ -128,7 +143,10 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     if (!u.active) throw new HttpError(403, 'Akun Anda dinonaktifkan. Hubungi admin perusahaan.');
     if (u.totp_enabled) {
       if (!String(body.totp || '').trim()) throw new HttpError(401, 'Masukkan kode verifikasi dari aplikasi autentikator', { totpRequired: true });
-      if (!A.verifyTotp(u.totp_secret, body.totp)) { A.loginFailed(key); throw new HttpError(401, 'Kode verifikasi salah atau kedaluwarsa', { totpRequired: true }); }
+      if (!A.verifyTotp(u.totp_secret, body.totp)) {
+        if (!useBackupCode(u, body.totp)) { A.loginFailed(key); throw new HttpError(401, 'Kode verifikasi salah atau kedaluwarsa', { totpRequired: true }); }
+        audit(u, '2fa', 'users', u.id, 'Masuk memakai kode cadangan');
+      }
     }
     A.loginOk(key);
     db.prepare('UPDATE users SET last_login = ? WHERE id = ?').run(now(), u.id);
@@ -163,19 +181,43 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const label = encodeURIComponent('BukuKas:' + user.email);
     return { secret, uri: `otpauth://totp/${label}?secret=${secret}&issuer=BukuKas&algorithm=SHA1&digits=6&period=30` };
   });
+  /* Kode cadangan: 10 kode sekali pakai (format xxxx-xxxx), disimpan sebagai hash */
+  const normCode = c => String(c || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const hashCode = c => crypto.createHash('sha256').update('bk-backup:' + normCode(c)).digest('hex');
+  function newBackupCodes(userId) {
+    const alpha = 'abcdefghjkmnpqrstuvwxyz23456789';
+    const codes = Array.from({ length: 10 }, () => { const b = crypto.randomBytes(8); const s = [...b].map(x => alpha[x % alpha.length]).join(''); return s.slice(0, 4) + '-' + s.slice(4); });
+    db.prepare('UPDATE users SET backup_codes = ? WHERE id = ?').run(JSON.stringify(codes.map(hashCode)), userId);
+    return codes;
+  }
+  function useBackupCode(u, code) {
+    if (normCode(code).length !== 8) return false;
+    const list = parseJ(u.backup_codes, []), h = hashCode(code), i = list.indexOf(h);
+    if (i < 0) return false;
+    list.splice(i, 1);
+    db.prepare('UPDATE users SET backup_codes = ? WHERE id = ?').run(JSON.stringify(list), u.id);
+    return true;
+  }
   on('POST', '/api/me/2fa/enable', true, ({ user, body }) => {
     notApi(user);
     if (!user.totp_secret) throw bad('Mulai pengaturan terlebih dahulu');
     if (!A.verifyTotp(user.totp_secret, body.code)) throw bad('Kode tidak cocok. Pastikan jam ponsel tepat lalu coba lagi.');
     db.prepare('UPDATE users SET totp_enabled = 1 WHERE id = ?').run(user.id);
     audit(user, '2fa', 'users', user.id, 'Mengaktifkan verifikasi dua langkah');
-    return { ok: true };
+    return { ok: true, backupCodes: newBackupCodes(user.id) };
+  });
+  on('POST', '/api/me/2fa/backup-codes', true, ({ user, body }) => {
+    notApi(user);
+    if (!user.totp_enabled) throw bad('Verifikasi dua langkah belum aktif');
+    if (!A.verifyTotp(user.totp_secret, body.code)) throw bad('Kode verifikasi salah');
+    audit(user, '2fa', 'users', user.id, 'Membuat ulang kode cadangan');
+    return { backupCodes: newBackupCodes(user.id) };
   });
   on('POST', '/api/me/2fa/disable', true, ({ user, body }) => {
     notApi(user);
     if (!user.totp_enabled) return { ok: true };
     if (!A.verifyTotp(user.totp_secret, body.code)) throw bad('Kode verifikasi salah');
-    db.prepare('UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?').run(user.id);
+    db.prepare('UPDATE users SET totp_enabled = 0, totp_secret = NULL, backup_codes = NULL WHERE id = ?').run(user.id);
     audit(user, '2fa', 'users', user.id, 'Menonaktifkan verifikasi dua langkah');
     return { ok: true };
   });
@@ -186,7 +228,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const revs = {};
     for (const r of db.prepare('SELECT coll, id, data, rev FROM records WHERE company_id = ? AND deleted = 0').all(user.company_id)) {
       if (!collections[r.coll]) continue;
-      collections[r.coll].push(JSON.parse(r.data));
+      collections[r.coll].push(redact(user, r.coll, JSON.parse(r.data)));
       revs[r.coll + ':' + r.id] = r.rev;
     }
     return { company: companyOut(c), collections, revs };
@@ -198,7 +240,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const rows = db.prepare('SELECT coll, id, data, rev, deleted, updated_by FROM records WHERE company_id = ? AND rev > ? ORDER BY rev LIMIT 5000').all(user.company_id, since);
     return {
       company: companyOut(c),
-      changes: rows.map(r => ({ coll: r.coll, id: r.id, rev: r.rev, deleted: !!r.deleted, data: r.deleted ? null : JSON.parse(r.data), by: r.updated_by })),
+      changes: rows.map(r => ({ coll: r.coll, id: r.id, rev: r.rev, deleted: !!r.deleted, data: r.deleted ? null : redact(user, r.coll, JSON.parse(r.data)), by: r.updated_by })),
     };
   });
 
@@ -208,10 +250,11 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw bad('Data tidak valid');
     if (data.id !== id) throw bad('ID tidak cocok');
     baseRev = Number(baseRev) || 0;
+    needWrite(user, coll, data);
     const cur = db.prepare('SELECT * FROM records WHERE company_id = ? AND coll = ? AND id = ?').get(user.company_id, coll, id);
     if (cur && !cur.deleted && cur.rev > baseRev) {
       const by = cur.updated_by ? db.prepare('SELECT name FROM users WHERE id = ?').get(cur.updated_by)?.name : null;
-      throw new HttpError(409, `Data ini sudah diubah oleh ${by || 'pengguna lain'}. Perubahan terbaru telah dimuat; silakan ulangi.`, { coll, id, record: JSON.parse(cur.data), rev: cur.rev });
+      throw new HttpError(409, `Data ini sudah diubah oleh ${by || 'pengguna lain'}. Perubahan terbaru telah dimuat; silakan ulangi.`, { coll, id, record: redact(user, coll, JSON.parse(cur.data)), rev: cur.rev });
     }
     if (cur && cur.deleted && baseRev > 0) throw new HttpError(409, 'Data ini sudah dihapus oleh pengguna lain.', { coll, id, deleted: true });
     if (POSTING.has(coll)) checkClosed(user, ctx, [data.date, cur && !cur.deleted ? JSON.parse(cur.data).date : null]);
@@ -219,6 +262,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
       const old = JSON.parse(cur.data);
       if (old.sys && data.sys !== old.sys) throw bad('Akun sistem tidak dapat diubah tipenya');
     }
+    needWrite(user, coll, data);
     checkApprovals(user, coll, data, cur && !cur.deleted ? JSON.parse(cur.data) : null);
     let renumbered = null;
     if (UNIQUE_NUMBER.has(coll) && data.number) {
@@ -237,17 +281,17 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     if (!QUIET_AUDIT.has(coll)) audit(user, action, coll, id, summarize(coll, data));
     history(user, coll, id, rev, action, data);
     if (ctx) (ctx.changes || (ctx.changes = [])).push({ coll, id, action, data });
-    return { coll, record: data, rev, renumberedFrom: renumbered };
+    return { coll, record: redact(user, coll, data), rev, renumberedFrom: renumbered };
   }
   function deleteRecord(user, coll, id, baseRev, ctx) {
     if (!COLLECTIONS.includes(coll)) throw bad('Koleksi tidak dikenal');
     baseRev = Number(baseRev) || 0;
     const cur = db.prepare('SELECT * FROM records WHERE company_id = ? AND coll = ? AND id = ? AND deleted = 0').get(user.company_id, coll, id);
     if (!cur) return { coll, id, ok: true };
-    if (cur.rev > baseRev) throw new HttpError(409, 'Data ini sudah diubah oleh pengguna lain. Muat ulang lalu coba lagi.', { coll, id, record: JSON.parse(cur.data), rev: cur.rev });
     const d = JSON.parse(cur.data);
+    needWrite(user, coll, d);
+    if (cur.rev > baseRev) throw new HttpError(409, 'Data ini sudah diubah oleh pengguna lain. Muat ulang lalu coba lagi.', { coll, id, record: redact(user, coll, d), rev: cur.rev });
     if (coll === 'accounts' && d.sys) throw bad('Akun sistem tidak dapat dihapus');
-    if (user.role !== 'admin' && (coll === 'payruns' || coll === 'employees')) throw new HttpError(403, 'Hanya admin yang dapat mengubah data gaji dan karyawan');
     if (user.role !== 'admin' && coll === 'expenseClaims' && ['approved', 'paid'].includes(d.status)) throw new HttpError(403, 'Klaim yang sudah disetujui hanya dapat dihapus admin');
     if (isReferenced(user.company_id, coll, id)) throw new HttpError(409, 'Tidak bisa dihapus: masih ada pembayaran atau kredit yang terkait.');
     if (POSTING.has(coll)) checkClosed(user, ctx, [d.date]);
@@ -266,7 +310,6 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   function checkApprovals(user, coll, data, old) {
     if (user.role === 'admin') return;
     const deny = msg => { throw new HttpError(403, msg); };
-    if (coll === 'payruns' || coll === 'employees') deny('Hanya admin yang dapat mengubah data gaji dan karyawan');
     if (coll === 'bills' && data.approval?.status === 'approved' && JSON.stringify(data.approval) !== JSON.stringify(old?.approval || null)) deny('Hanya admin yang dapat menyetujui tagihan');
     if (coll === 'expenseClaims') {
       const st = data.status || 'draft', was = old?.status || 'draft';
@@ -644,7 +687,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     needRole(user, 'admin', 'standard');
     const kind = ['statement', 'payslip'].includes(body.kind) ? body.kind : null;
     if (!kind) throw bad('Jenis dokumen tidak dikenal');
-    if (kind === 'payslip') needRole(user, 'admin');
+    if (kind === 'payslip' && P.effective(user).payroll !== 'edit') throw new HttpError(403, 'Hanya pengguna dengan akses gaji yang dapat mengirim slip gaji');
     const to = String(body.to || '').trim();
     if (!to.split(/[,;]\s*/).every(validEmail)) throw bad('Alamat email tujuan tidak valid');
     const cfg = smtpCfg(user.company_id);
@@ -662,6 +705,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   /* ---------- Riwayat perubahan per dokumen ---------- */
   on('GET', '/api/history/:coll/:id', true, ({ user, params }) => {
     if (!COLLECTIONS.includes(params.coll)) throw bad('Koleksi tidak dikenal');
+    if (P.COLL_MODULE[params.coll] && P.effective(user)[P.COLL_MODULE[params.coll]] === 'none') throw new HttpError(403, 'Anda tidak memiliki akses ke modul ini');
     const rows = db.prepare('SELECT rev, action, data, at, user_name FROM record_history WHERE company_id = ? AND coll = ? AND rec_id = ? ORDER BY id DESC LIMIT 100').all(user.company_id, params.coll, params.id);
     return { history: rows.map(r => ({ rev: r.rev, action: r.action, at: r.at, userName: r.user_name, data: r.data ? JSON.parse(r.data) : null })) };
   });
@@ -936,6 +980,13 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   }
 
   /* ---------- Pengguna ---------- */
+  function cleanPerms(p) {
+    if (!p || typeof p !== 'object' || !P.PRESETS[p.preset]) return null;
+    if (p.preset !== 'custom') return { preset: p.preset };
+    const modules = {};
+    for (const m of Object.keys(P.MODULES)) modules[m] = P.LEVELS[p.modules?.[m]] ? p.modules[m] : 'none';
+    return { preset: 'custom', modules };
+  }
   on('GET', '/api/users', true, ({ user }) => {
     needRole(user, 'admin');
     return { users: db.prepare('SELECT * FROM users WHERE company_id = ? ORDER BY created_at').all(user.company_id).map(publicUser) };
@@ -943,13 +994,14 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   on('POST', '/api/users', true, ({ user, body }) => {
     needRole(user, 'admin');
     const { name, email, password, role } = body;
+    const perms = cleanPerms(body.perms);
     if (!String(name || '').trim()) throw bad('Nama wajib diisi');
     if (!validEmail(email)) throw bad('Email tidak valid');
     if (!ROLES.includes(role)) throw bad('Peran tidak valid');
     if (!validPassword(password)) throw bad('Password minimal 8 karakter');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'Email sudah terdaftar');
     const id = A.newId();
-    db.prepare('INSERT INTO users (id, company_id, email, name, pass_hash, role, created_at) VALUES (?,?,?,?,?,?,?)').run(id, user.company_id, email.trim(), name.trim(), A.hashPassword(password), role, now());
+    db.prepare('INSERT INTO users (id, company_id, email, name, pass_hash, role, created_at, perms) VALUES (?,?,?,?,?,?,?,?)').run(id, user.company_id, email.trim(), name.trim(), A.hashPassword(password), role, now(), perms ? JSON.stringify(perms) : null);
     audit(user, 'user_create', 'users', id, `${name.trim()} <${email.trim()}> sebagai ${ROLE_LABEL[role]}`);
     return { user: publicUser(db.prepare('SELECT * FROM users WHERE id = ?').get(id)) };
   });
@@ -968,6 +1020,10 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const changes = [];
     tx(db, () => {
       db.prepare('UPDATE users SET name = ?, role = ?, active = ? WHERE id = ?').run(name, role, active ? 1 : 0, target.id);
+      if (body.perms !== undefined) {
+        const perms = cleanPerms(body.perms);
+        if (JSON.stringify(perms) !== JSON.stringify(parseJ(target.perms, null))) { db.prepare('UPDATE users SET perms = ? WHERE id = ?').run(perms ? JSON.stringify(perms) : null, target.id); changes.push('hak akses: ' + (P.PRESETS[perms?.preset || 'standard'] || {}).label); }
+      }
       if (role !== target.role) changes.push(`peran ${ROLE_LABEL[target.role]} → ${ROLE_LABEL[role]}`);
       if (active !== !!target.active) changes.push(active ? 'diaktifkan' : 'dinonaktifkan');
       if (body.password !== undefined && body.password !== '') {

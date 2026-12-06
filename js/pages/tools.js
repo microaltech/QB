@@ -454,7 +454,16 @@ function twoFACard() {
   return `<div class="card" data-2fa><h3>${icon('lock', 18)} Verifikasi dua langkah</h3>
     <p class="muted small">Lindungi akun dengan kode 6 digit dari aplikasi autentikator (Google Authenticator, Microsoft Authenticator, Authy, 1Password).</p>
     <p>Status: <b>${on ? 'Aktif' : 'Tidak aktif'}</b></p>
-    <div data-2fa-body>${on ? '<button class="btn danger" data-2fa-off>Nonaktifkan</button>' : '<button class="btn primary" data-2fa-setup>Aktifkan</button>'}</div></div>`;
+    ${on ? `<p class="small muted">Kode cadangan tersisa: <b>${API.user?.backupLeft ?? 0}</b> dari 10 — dipakai bila ponsel hilang.</p>` : ''}
+    <div data-2fa-body>${on ? '<button class="btn" data-2fa-codes>Buat kode cadangan baru</button> <button class="btn danger" data-2fa-off>Nonaktifkan</button>' : '<button class="btn primary" data-2fa-setup>Aktifkan</button>'}</div></div>`;
+}
+function showBackupCodes(codes) {
+  const txt = codes.join('\n');
+  const m = openModal({ title: 'Kode cadangan', size: 'sm', body: `<p class="small">Simpan kode berikut di tempat aman. Masing-masing hanya bisa dipakai <b>sekali</b> untuk masuk bila aplikasi autentikator tidak tersedia. Kode tidak akan ditampilkan lagi.</p>
+    <div class="backup-codes">${codes.map(c => `<code>${esc(c)}</code>`).join('')}</div>`,
+    footer: `<button class="btn" data-copy>Salin</button><button class="btn" data-dl>Unduh .txt</button><button class="btn primary" data-close>Sudah saya simpan</button>` });
+  $('[data-copy]', m.el).onclick = () => navigator.clipboard?.writeText(txt).then(() => toast('Disalin'));
+  $('[data-dl]', m.el).onclick = () => download('bukukas-kode-cadangan.txt', txt + '\n', 'text/plain');
 }
 function bind2FA(root) {
   const c = $('[data-2fa]', root); if (!c) return;
@@ -462,12 +471,17 @@ function bind2FA(root) {
     try {
       if (e.target.closest('[data-2fa-setup]')) {
         const r = await apiFetch('POST', '/me/2fa/setup');
-        $('[data-2fa-body]', c).innerHTML = `<ol class="small"><li>Di aplikasi autentikator pilih <b>Tambah akun › Masukkan kunci</b>, atau buka tautan berikut di ponsel: <a href="${esc(r.uri)}">${esc(r.uri.slice(0, 40))}…</a></li><li>Kunci: <code style="user-select:all;font-size:15px">${esc(r.secret.replace(/(.{4})/g, '$1 ').trim())}</code> (berbasis waktu, 6 digit)</li><li>Masukkan kode yang muncul:</li></ol>
+        let qr = ''; try { qr = QR.svg(r.uri, 4, 4); } catch (_) {}
+        $('[data-2fa-body]', c).innerHTML = `${qr ? `<div class="qr-box">${qr}</div>` : ''}<ol class="small"><li>Pindai kode QR di atas dengan aplikasi autentikator — atau pilih <b>Tambah akun › Masukkan kunci</b>, atau buka tautan berikut di ponsel: <a href="${esc(r.uri)}">${esc(r.uri.slice(0, 40))}…</a></li><li>Kunci: <code style="user-select:all;font-size:15px">${esc(r.secret.replace(/(.{4})/g, '$1 ').trim())}</code> (berbasis waktu, 6 digit)</li><li>Masukkan kode yang muncul:</li></ol>
           <div class="input-group"><input class="input" data-2fa-code inputmode="numeric" maxlength="6" placeholder="123456"><button class="btn primary" data-2fa-enable>Verifikasi &amp; aktifkan</button></div>`;
         $('[data-2fa-code]', c).focus();
       } else if (e.target.closest('[data-2fa-enable]')) {
-        await apiFetch('POST', '/me/2fa/enable', { code: $('[data-2fa-code]', c).value.trim() });
-        API.user.totp = true; toast('Verifikasi dua langkah aktif'); refresh();
+        const r = await apiFetch('POST', '/me/2fa/enable', { code: $('[data-2fa-code]', c).value.trim() });
+        API.user.totp = true; API.user.backupLeft = (r.backupCodes || []).length; toast('Verifikasi dua langkah aktif'); refresh();
+        if (r.backupCodes) showBackupCodes(r.backupCodes);
+      } else if (e.target.closest('[data-2fa-codes]')) {
+        const code = await promptDialog('Masukkan kode autentikator saat ini. Kode cadangan lama tidak berlaku lagi.', { title: 'Kode cadangan baru' }); if (!code) return;
+        const r = await apiFetch('POST', '/me/2fa/backup-codes', { code }); API.user.backupLeft = r.backupCodes.length; refresh(); showBackupCodes(r.backupCodes);
       } else if (e.target.closest('[data-2fa-off]')) {
         const code = await promptDialog('Masukkan kode autentikator saat ini untuk menonaktifkan:', { title: 'Nonaktifkan 2FA' }); if (!code) return;
         await apiFetch('POST', '/me/2fa/disable', { code }); API.user.totp = false; toast('Verifikasi dua langkah dinonaktifkan'); refresh();

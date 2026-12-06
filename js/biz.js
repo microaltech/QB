@@ -141,6 +141,8 @@ function unbilledFor(customerId) {
 const FORM_EXT = [];
 /* Pembuka formulir untuk jenis transaksi baru: OPEN_EXT[type] = (id, preset) => … */
 const OPEN_EXT = {};
+/* Ekstensi formulir produk: { fields(it, src) → html, bind(f, src), read(f, out, d) → false untuk batal } */
+const ITEM_EXT = [];
 const formExt = reg => FORM_EXT.push(reg);
 const extFor = type => FORM_EXT.filter(x => x.types.includes(type));
 const formExtFields = (type, doc) => extFor(type).map(x => x.fields ? x.fields(type, doc) : '').join('');

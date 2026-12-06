@@ -59,7 +59,7 @@ function pagePayroll() {
   const list = DB.payruns.slice().sort((a, b) => String(b.period).localeCompare(String(a.period)) || b.date.localeCompare(a.date));
   const y = todayISO().slice(0, 4);
   const ytd = list.filter(r => String(r.period).startsWith(y)).map(payrunTotals);
-  return pageHead('Penggajian', `<button class="btn" data-payroll-cfg>Pengaturan gaji</button><button class="btn primary" data-payrun-new>${icon('plus', 16)} Proses gaji</button>`) + tabs(PAY_TABS, '#/payroll') +
+  return pageHead('Penggajian', `<button class="btn" data-bupot>${icon('download', 16)} e-Bupot &amp; BPJS</button><button class="btn" data-payroll-cfg>Pengaturan gaji</button><button class="btn primary" data-payrun-new>${icon('plus', 16)} Proses gaji</button>`) + tabs(PAY_TABS, '#/payroll') +
     `<div class="stat-row">
       <div class="card stat"><span class="muted">Total gaji bruto ${y}</span><b>${money(sum(ytd, t => t.gross))}</b></div>
       <div class="card stat"><span class="muted">BPJS perusahaan ${y}</span><b>${money(sum(ytd, t => t.employer))}</b></div>

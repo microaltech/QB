@@ -1,0 +1,68 @@
+/* =========================================================
+   Hak akses per modul — dipakai bersama oleh browser (global)
+   dan server (require). Level: 'edit' | 'view' | 'none'.
+   ========================================================= */
+(function (root) {
+  'use strict';
+  const MODULES = {
+    sales: 'Penjualan & pelanggan',
+    pos: 'Kasir (POS)',
+    purchases: 'Pembelian & pengeluaran',
+    inventory: 'Produk & persediaan',
+    payroll: 'Karyawan & gaji',
+    banking: 'Perbankan & kas',
+    accounting: 'Akuntansi & pajak',
+    reports: 'Laporan',
+  };
+  const LEVELS = { edit: 'Ubah', view: 'Lihat', none: 'Tanpa akses' };
+  /* Koleksi data → modul pemiliknya */
+  const COLL_MODULE = {
+    invoices: 'sales', salesReceipts: 'sales', payments: 'sales', creditMemos: 'sales', estimates: 'sales', salesOrders: 'sales', deliveries: 'sales',
+    customers: 'sales', timeEntries: 'sales', priceLists: 'sales', promos: 'sales',
+    bills: 'purchases', billPayments: 'purchases', vendorCredits: 'purchases', purchaseOrders: 'purchases', expenses: 'purchases', vendors: 'purchases',
+    expenseClaims: 'purchases', goodsReceipts: 'purchases',
+    items: 'inventory', stockTransfers: 'inventory', stockAdjustments: 'inventory', warehouses: 'inventory', productions: 'inventory', landedCosts: 'inventory',
+    payruns: 'payroll', employees: 'payroll', employeeLoans: 'payroll',
+    deposits: 'banking', transfers: 'banking', reconciliations: 'banking', bankLines: 'banking', bankRules: 'banking',
+    accounts: 'accounting', journals: 'accounting', recurring: 'accounting', budgets: 'accounting', assets: 'accounting', classes: 'accounting',
+  };
+  const all = lvl => Object.fromEntries(Object.keys(MODULES).map(m => [m, lvl]));
+  /* Paket hak akses siap pakai untuk peran "Standar" */
+  const PRESETS = {
+    standard: { label: 'Staf akuntansi (semua modul kecuali gaji)', perms: Object.assign(all('edit'), { payroll: 'none', reports: 'view' }) },
+    sales: { label: 'Sales', perms: Object.assign(all('none'), { sales: 'edit', pos: 'edit', inventory: 'view', reports: 'view' }) },
+    cashier: { label: 'Kasir', perms: Object.assign(all('none'), { pos: 'edit', sales: 'view', inventory: 'view' }) },
+    warehouse: { label: 'Gudang', perms: Object.assign(all('none'), { inventory: 'edit', sales: 'view', purchases: 'view' }) },
+    purchasing: { label: 'Pembelian', perms: Object.assign(all('none'), { purchases: 'edit', inventory: 'edit', reports: 'view' }) },
+    payroll: { label: 'Staf penggajian / HR', perms: Object.assign(all('none'), { payroll: 'edit', purchases: 'view', reports: 'view' }) },
+    custom: { label: 'Atur sendiri', perms: null },
+  };
+  /* Hak akses efektif pengguna: { modul: level } */
+  function effective(user) {
+    if (!user) return all('none');
+    if (user.role === 'admin') return all('edit');
+    if (user.role === 'viewer') return Object.assign(all('view'), { payroll: 'none' });
+    let p = user.perms;
+    if (typeof p === 'string') { try { p = JSON.parse(p); } catch (_) { p = null; } }
+    const base = PRESETS[p && p.preset] && PRESETS[p.preset].perms ? PRESETS[p.preset].perms : PRESETS.standard.perms;
+    const out = Object.assign({}, base);
+    if (p && p.preset === 'custom' && p.modules) for (const m of Object.keys(MODULES)) if (LEVELS[p.modules[m]]) out[m] = p.modules[m];
+    return out;
+  }
+  /* Bolehkah menulis catatan ini? (kasir boleh mencatat penjualan POS & pelanggan umum) */
+  function canWrite(user, coll, data) {
+    const e = effective(user), mod = COLL_MODULE[coll];
+    if (!mod) return user && user.role !== 'viewer';
+    if (e[mod] === 'edit') return true;
+    if (e.pos === 'edit' && data && ((coll === 'salesReceipts' && data.posSale) || (coll === 'customers' && data.posDefault))) return true;
+    return false;
+  }
+  function presetLabel(user) {
+    if (!user || user.role !== 'standard') return '';
+    let p = user.perms; if (typeof p === 'string') { try { p = JSON.parse(p); } catch (_) { p = null; } }
+    return (PRESETS[p && p.preset] || PRESETS.standard).label;
+  }
+  const api = { MODULES, LEVELS, COLL_MODULE, PRESETS, effective, canWrite, presetLabel };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.PERMS = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

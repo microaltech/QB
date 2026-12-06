@@ -223,7 +223,7 @@ function showAuth(msg = '', mode = 'login') {
       ${isReg ? field('Nama perusahaan', '<input class="input" name="companyName" required autocomplete="organization">') + field('Nama Anda', '<input class="input" name="name" required autocomplete="name">') : ''}
       ${field('Email', '<input class="input" type="email" name="email" required autocomplete="email">')}
       ${field('Password', `<input class="input" type="password" name="password" required minlength="8" autocomplete="${isReg ? 'new-password' : 'current-password'}">`)}
-      ${isReg ? '<label class="check"><input type="checkbox" name="demo" checked> Isi dengan data contoh untuk mencoba</label>' : `<div data-totp hidden>${field('Kode verifikasi (aplikasi autentikator)', '<input class="input" name="totp" inputmode="numeric" maxlength="6" autocomplete="one-time-code">')}</div>`}
+      ${isReg ? '<label class="check"><input type="checkbox" name="demo" checked> Isi dengan data contoh untuk mencoba</label>' : `<div data-totp hidden>${field('Kode verifikasi (aplikasi autentikator) atau kode cadangan', '<input class="input" name="totp" maxlength="9" autocomplete="one-time-code" placeholder="123456 atau abcd-efgh">')}</div>`}
       <div class="auth-err neg" data-err></div>
       <button class="btn primary block" type="submit">${isReg ? 'Daftar &amp; masuk' : 'Masuk'}</button>
     </form>

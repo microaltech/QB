@@ -152,7 +152,7 @@ function bindSettings(root) {
 /* ---------- Pengguna & peran ---------- */
 const ROLE_DESC = {
   admin: 'Akses penuh, termasuk pengguna, pengaturan, impor data',
-  standard: 'Membuat & mengubah transaksi, pelanggan, produk, akun',
+  standard: 'Membuat & mengubah data sesuai hak akses modul (mis. kasir, gudang, sales, gaji)',
   viewer: 'Hanya melihat data & laporan',
 };
 function pageUsers() {
@@ -165,7 +165,7 @@ function pageUsers() {
       box.innerHTML = dataTable([
         { h: 'Nama', f: u => `<b>${esc(u.name)}</b>${u.id === API.user.id ? ' <span class="pill">Anda</span>' : ''}` },
         { h: 'Email', f: u => esc(u.email) },
-        { h: 'Peran', f: u => `<span class="pill role-${u.role}">${ROLE_LABEL[u.role]}</span>` },
+        { h: 'Peran', f: u => `<span class="pill role-${u.role}">${ROLE_LABEL[u.role]}</span>${u.role === 'standard' ? ` <span class="muted small">${esc(PERMS.presetLabel(u))}</span>` : ''}${u.totp ? ` <span class="pill" title="Verifikasi dua langkah aktif">2FA</span>` : ''}` },
         { h: 'Status', f: u => u.active ? '<span class="pill st-paid">Aktif</span>' : '<span class="pill st-overdue">Nonaktif</span>' },
         { h: 'Login terakhir', f: u => u.last_login ? new Date(u.last_login).toLocaleString('id-ID') : '<span class="muted">Belum pernah</span>' },
         { h: 'Tindakan', cls: 'right', f: u => `<button class="btn sm link" data-user-edit="${u.id}">Ubah</button>` },
@@ -183,18 +183,21 @@ function openUserForm(u) {
     ${field('Nama *', `<input class="input" name="name" value="${esc(u?.name || '')}">`)}
     ${field('Email *', `<input class="input" type="email" name="email" value="${esc(u?.email || '')}" ${isNew ? '' : 'disabled'}>`)}
     ${field('Peran', `<select class="input" name="role">${Object.entries(ROLE_LABEL).map(([k, v]) => `<option value="${k}" ${(u?.role || 'standard') === k ? 'selected' : ''}>${v} — ${ROLE_DESC[k]}</option>`).join('')}</select>`, 'span2')}
+    ${permsEditor(u)}
     ${field(isNew ? 'Password awal *' : 'Reset password (kosongkan jika tidak diubah)', `<input class="input" type="text" name="password" autocomplete="new-password" placeholder="Minimal 8 karakter">`)}
     <div class="muted small" style="align-self:end;padding-bottom:10px">${isNew ? 'Berikan password ini kepada pengguna; mereka dapat menggantinya di Profil saya.' : ''}</div>
     ${!isNew ? `<label class="check span2"><input type="checkbox" name="active" ${u.active ? 'checked' : ''}> Akun aktif (nonaktifkan untuk mencabut akses)</label>` : ''}
   </form>`;
   const m = openModal({ title: isNew ? 'Tambah pengguna' : 'Ubah pengguna', size: 'lg', body, footer: `<button class="btn" data-close>Batal</button><button class="btn primary" data-ok>Simpan</button>` });
   const f = $('form', m.el);
+  bindPermsEditor(f);
   $('[data-ok]', m.el).onclick = async e => {
     const d = formData(f);
+    const perms = readPerms(f);
     e.target.disabled = true;
     try {
-      if (isNew) await apiFetch('POST', '/users', { name: d.name, email: d.email, role: d.role, password: d.password });
-      else await apiFetch('PATCH', '/users/' + u.id, { name: d.name, role: d.role, active: d.active, password: d.password || undefined });
+      if (isNew) await apiFetch('POST', '/users', { name: d.name, email: d.email, role: d.role, password: d.password, perms });
+      else await apiFetch('PATCH', '/users/' + u.id, { name: d.name, role: d.role, active: d.active, password: d.password || undefined, perms });
       toast('Pengguna tersimpan'); m.close();
       if (!isNew && u.id === API.user.id) { const me = await apiFetch('GET', '/me'); API.user = me.user; enterApp(); }
       else refresh();
