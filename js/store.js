@@ -91,6 +91,7 @@ function emptyDB() {
     recurring: [], budgets: [], assets: [], classes: [],
     salesOrders: [], deliveries: [], stockTransfers: [], stockAdjustments: [], payruns: [], expenseClaims: [],
     employees: [], warehouses: [], timeEntries: [],
+    priceLists: [], promos: [], goodsReceipts: [], productions: [], landedCosts: [], employeeLoans: [],
     seq: {},
   };
 }
@@ -347,7 +348,17 @@ function ledger() {
   const purchasePost = (doc, type, creditAcct, name, sign = 1) => {
     const t = purchaseTotals(doc), r = fx(doc);
     const src = { type, id: doc.id, num: doc.number, name, memo: doc.memo || '', ...cls(doc) };
-    for (const l of doc.lines) add(doc.date, purchaseLineAccount(l), sign * lineAmount(l) * r, 0, { ...src, memo: l.desc || src.memo });
+    for (const l of doc.lines) {
+      /* Baris dari penerimaan barang: nolkan "Barang Diterima Belum Ditagih" sebesar biaya saat diterima, selisih harga ke persediaan */
+      const gc = l.grnLine && S('grni') && typeof grnLineCost === 'function' ? grnLineCost(l.grnLine) : null;
+      if (gc != null) {
+        const base = round2(sign * num(l.qty) * gc), amt = round2(sign * lineAmount(l) * r);
+        add(doc.date, S('grni'), base, 0, { ...src, memo: l.desc || src.memo });
+        add(doc.date, purchaseLineAccount(l), round2(amt - base), 0, { ...src, memo: 'Selisih harga ' + (l.desc || '') });
+        continue;
+      }
+      add(doc.date, purchaseLineAccount(l), sign * lineAmount(l) * r, 0, { ...src, memo: l.desc || src.memo });
+    }
     add(doc.date, VATIN, sign * t.tax * r, 0, { ...src, memo: 'PPN Masukan' });
     add(doc.date, creditAcct, 0, sign * t.payable * r, src);
     if (t.pph) add(doc.date, S(doc.pphType), 0, sign * t.pph * r, { ...src, memo: (PPH_TYPES[doc.pphType]?.label || 'PPh') + ' dipotong' });
