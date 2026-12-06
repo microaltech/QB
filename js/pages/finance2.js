@@ -220,8 +220,8 @@ function pageGroup() {
   if (!isRemote() || !can('admin')) return pageHead('Grup &amp; Konsolidasi') + settingsTabs('#/group') + '<div class="empty">Fitur grup tersedia untuk admin dalam mode server.</div>';
   afterRender(bindGroup);
   return pageHead('Grup &amp; Konsolidasi') + settingsTabs('#/group') + `<div class="settings-grid"><div class="card" data-group-info><p class="muted">Memuat…</p></div>
-    <div class="card"><h3>Cara kerja</h3><ol class="small"><li>Admin perusahaan <b>induk</b> membuat kode undangan.</li><li>Admin perusahaan <b>anak</b> memasukkan kode itu di halaman ini (masuk dengan akun perusahaan anak). Dengan bergabung, admin induk dapat <b>membaca</b> data anak untuk konsolidasi — tidak dapat mengubahnya.</li><li>Tandai akun antar-perusahaan (piutang/utang/penjualan/pembelian antar-grup) dengan centang <b>Akun antar-perusahaan</b> di Bagan Akun agar dieliminasi.</li></ol><p class="muted small">Akun digabungkan berdasarkan kode akun. Semua perusahaan dianggap memakai Rupiah.</p></div></div>
-    <div data-consol></div>`;
+    <div class="card"><h3>Cara kerja</h3><ol class="small"><li>Admin perusahaan <b>induk</b> membuat kode undangan.</li><li>Admin perusahaan <b>anak</b> memasukkan kode itu di halaman ini (masuk dengan akun perusahaan anak). Dengan bergabung, admin induk dapat <b>membaca</b> data anak untuk konsolidasi — tidak dapat mengubahnya.</li><li>Hubungkan pelanggan/pemasok dengan perusahaan grup (kolom <b>Perusahaan dalam grup</b> di data pelanggan/pemasok): faktur antar-perusahaan otomatis menjadi tagihan di perusahaan lawan dan dieliminasi saat konsolidasi. Akun lain dapat ditandai <b>Akun antar-perusahaan</b> di Bagan Akun.</li></ol><p class="muted small">Akun digabungkan berdasarkan kode akun. Semua perusahaan dianggap memakai Rupiah.</p></div></div>
+    <div data-interco-cfg></div><div data-consol></div>`;
 }
 async function bindGroup(root) {
   const box = $('[data-group-info]', root); if (!box) return;
@@ -237,6 +237,7 @@ async function bindGroup(root) {
       else { const l = e.target.closest('[data-group-leave]'); if (l && await confirmDialog('Putuskan tautan grup ini?', { okText: 'Putuskan', danger: true })) { await apiFetch('DELETE', '/group/members/' + l.dataset.groupLeave); refresh(); } }
     } catch (err) { toast(errMsg(err), 'err'); }
   };
+  if ((g.members.length || g.parent) && typeof drawIntercoCfg === 'function') drawIntercoCfg($('[data-interco-cfg]', root));
   if (g.members.length) drawConsolidation($('[data-consol]', root));
 }
 async function drawConsolidation(box) {
@@ -253,6 +254,7 @@ async function drawConsolidation(box) {
     <h4>Laba rugi</h4><div class="table-wrap"><table class="rpt">${head}<tbody>${sec('Pendapatan', res.pl.income, 'Total pendapatan')}${sec('Harga pokok & beban', res.pl.expense, 'Total beban')}${row(ni, 'k-grand')}</tbody></table></div>
     <h4>Neraca per ${fmtDate(range.to)}</h4><div class="table-wrap"><table class="rpt">${head}<tbody>${sec('Aset', res.bs.asset, 'Total aset')}${sec('Liabilitas', res.bs.liability, 'Total liabilitas')}${sec('Ekuitas', res.bs.equity, 'Total ekuitas (termasuk laba berjalan)')}</tbody></table></div>
     ${Math.abs(res.check) > 1 ? `<p class="neg small">Selisih neraca setelah eliminasi: ${money(res.check)}. Pastikan saldo akun antar-perusahaan saling meniadakan.</p>` : '<p class="pos small">Neraca konsolidasi seimbang.</p>'}</div>`;
+  if (typeof intercoReconHTML === 'function') box.insertAdjacentHTML('beforeend', intercoReconHTML(GROUP.data, range.to));
   $('[data-consol-period]', box).onchange = e => { GROUP.period = e.target.value; drawConsolidation(box); };
   $('[data-consol-reload]', box).onclick = () => { GROUP.data = null; drawConsolidation(box); };
 }
@@ -263,11 +265,12 @@ function consolidate(companies, from, to) {
   try {
     for (const c of companies) {
       DB = normalizeDB(Object.assign({}, c.collections, { company: c.settings })); ensureSysAccounts(DB); _ledger = null; if (typeof _stock !== 'undefined') _stock = null;
-      const bal = {};
+      const bal = {}, ic = typeof intercoDocTags === 'function' ? intercoDocTags() : null;
       for (const p of ledger()) {
         const a = getAcct(p.acct); if (!a) continue;
-        const k = (a.code || '') + '|' + a.name.toLowerCase(), c2 = cls[a.type];
-        const x = bal[k] || (bal[k] = { code: a.code || '', name: a.name, cls: c2, interco: !!a.interco, pl: 0, bs: 0 });
+        const c2 = cls[a.type], tag = ic && ic.tagged(p, a, c2);
+        const k = (a.code || '') + '|' + a.name.toLowerCase() + (tag ? '|ic' : '');
+        const x = bal[k] || (bal[k] = { code: a.code || '', name: a.name + (tag ? ' (antar-perusahaan)' : ''), cls: c2, interco: !!a.interco || !!tag, pl: 0, bs: 0 });
         x.interco = x.interco || !!a.interco;
         if (['income', 'expense'].includes(c2)) { if (p.date >= from && p.date <= to) x.pl += p.dr - p.cr; if (p.date <= to) x.earn = (x.earn || 0) + p.dr - p.cr; }
         else if (p.date <= to) x.bs += p.dr - p.cr;

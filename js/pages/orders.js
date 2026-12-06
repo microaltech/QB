@@ -223,7 +223,7 @@ function posState() { if (!POS) POS = { cart: [], customerId: '', method: 'Tunai
 function pagePOS() {
   const s = posState();
   afterRender(bindPOS);
-  return `<div class="pos">
+  return `<div class="pos-layout">
     <div class="pos-items card"><div class="filters"><input class="input" data-posq placeholder="Cari produk atau pindai barcode/SKU lalu Enter" value="${esc(s.q)}" autofocus><button class="btn" data-pos-scan title="Pindai barcode dengan kamera">${icon('camera', 16)} Pindai</button></div>
       <div class="pos-grid" data-posgrid>${posGrid(s.q)}</div></div>
     <div class="pos-cart card"><div class="pos-head"><h3>Keranjang</h3><button class="btn sm ghost" data-pos-clear>Kosongkan</button></div>
@@ -264,7 +264,7 @@ function bindPOS() {
   if (sc) sc.onclick = () => openScanner(code => { const it = itemByCode(code); if (it) { posAdd(it.id); toast('+1 ' + it.name); } else toast('Kode ' + code + ' tidak dikenal', 'err'); }, { title: 'Pindai produk', continuous: true });
   q.addEventListener('input', () => { s.q = q.value; $('[data-posgrid]').innerHTML = posGrid(s.q); });
   q.addEventListener('keydown', e => { if (e.key !== 'Enter') return; const v = q.value.trim().toLowerCase(); const it = (typeof itemByCode === 'function' ? itemByCode(v) : null) || DB.items.find(i => i.active !== false && String(i.sku || '').toLowerCase() === v) || DB.items.filter(i => i.active !== false && i.name.toLowerCase().includes(v))[0]; if (it) { posAdd(it.id); q.value = ''; s.q = ''; $('[data-posgrid]').innerHTML = posGrid(''); } });
-  const root = $('.pos');
+  const root = $('.pos-layout');
   root.addEventListener('click', e => {
     let el;
     if ((el = e.target.closest('[data-pos-add]'))) return posAdd(el.dataset.posAdd);

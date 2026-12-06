@@ -69,6 +69,7 @@ route('/time', p => pageTime(p), 'payroll');
 route('/pos', () => pagePOS(), 'pos');
 route('/doc-settings', () => pageDocSettings(), 'settings');
 route('/import', p => pageImport(p), 'settings');
+route('/migrate', p => pageMigrate(p), 'settings');
 route('/integrations', () => pageIntegrations(), 'settings');
 route('/labels', p => pageLabels(p), 'inventory');
 route('/price-lists', () => pagePriceLists(), 'sales');
@@ -88,6 +89,8 @@ route('/bulk-pay', p => { afterRender(bindBulkPay); return pageBulkPay(p); }, 'e
 route('/vendor-inbox', () => pageVendorInbox(), 'expenses');
 route('/attendance', p => pageAttendance(p), 'payroll');
 route('/leaves', () => pageLeaves(), 'payroll');
+route('/fx-reval', p => pageFxReval(p), 'accounting');
+route('/tax-calendar', p => pageTaxCalendar(p), 'accounting');
 
 
 function buildChrome() {

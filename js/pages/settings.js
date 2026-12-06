@@ -3,7 +3,7 @@
    Pengaturan: perusahaan, pengguna, riwayat aktivitas, profil
    ========================================================= */
 function settingsTabs(active) {
-  const t = [['#/settings', 'Perusahaan'], ['#/doc-settings', 'Tampilan dokumen'], ['#/import', 'Impor data'], ['#/backups', 'Cadangan']];
+  const t = [['#/settings', 'Perusahaan'], ['#/doc-settings', 'Tampilan dokumen'], ['#/import', 'Impor data'], ['#/migrate', 'Migrasi'], ['#/backups', 'Cadangan']];
   if (isRemote()) {
     if (can('admin')) t.push(['#/email-settings', 'Email'], ['#/integrations', 'Integrasi &amp; pembayaran'], ['#/users', 'Pengguna &amp; peran'], ['#/group', 'Grup &amp; konsolidasi'], ['#/audit', 'Riwayat aktivitas']);
     t.push(['#/profile', 'Profil saya']);

@@ -2,7 +2,7 @@
 /* =========================================================
    Transaksi berulang, Anggaran, Aset tetap, Proyek & Lokasi
    ========================================================= */
-const ACCT_TABS = [['#/accounts', 'Bagan Akun'], ['#/journals', 'Jurnal Umum'], ['#/tax', 'Pajak'], ['#/assets', 'Aset Tetap'], ['#/budgets', 'Anggaran'], ['#/recurring', 'Transaksi Berulang'], ['#/classes', 'Proyek &amp; Lokasi']];
+const ACCT_TABS = [['#/accounts', 'Bagan Akun'], ['#/journals', 'Jurnal Umum'], ['#/tax', 'Pajak'], ['#/tax-calendar', 'Kalender pajak'], ['#/fx-reval', 'Revaluasi kurs'], ['#/assets', 'Aset Tetap'], ['#/budgets', 'Anggaran'], ['#/recurring', 'Transaksi Berulang'], ['#/classes', 'Proyek &amp; Lokasi']];
 
 /* Total templat dalam mata uangnya, untuk ditampilkan */
 function templateAmount(type, t) {

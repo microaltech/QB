@@ -204,29 +204,34 @@ Object.assign(REPORT_EXT, {
 
 /* ---------- Impor data (Excel/CSV) ---------- */
 const IMPORT_KINDS = {
+  accounts: { label: 'Bagan akun', cols: [['code', 'Kode akun'], ['name', 'Nama akun', 1], ['type', 'Tipe / kategori akun', 1], ['desc', 'Deskripsi']] },
   customers: { label: 'Pelanggan', cols: [['name', 'Nama', 1], ['company', 'Perusahaan'], ['email', 'Email'], ['phone', 'Telepon'], ['address', 'Alamat'], ['npwp', 'NPWP'], ['nik', 'NIK'], ['terms', 'Syarat (hari)']] },
   vendors: { label: 'Pemasok', cols: [['name', 'Nama', 1], ['company', 'Perusahaan'], ['email', 'Email'], ['phone', 'Telepon'], ['address', 'Alamat'], ['npwp', 'NPWP'], ['terms', 'Syarat (hari)']] },
   items: { label: 'Produk & layanan', cols: [['name', 'Nama', 1], ['sku', 'SKU'], ['type', 'Jenis (persediaan/jasa/non)'], ['price', 'Harga jual'], ['cost', 'Harga beli'], ['qtyStart', 'Stok awal'], ['reorder', 'Stok minimum'], ['desc', 'Deskripsi'], ['coretaxCode', 'Kode Coretax'], ['unit', 'Satuan']] },
-  opening: { label: 'Saldo awal akun (neraca)', cols: [['acct', 'Kode atau nama akun', 1], ['debit', 'Debit'], ['credit', 'Kredit']] },
+  opening: { label: 'Saldo awal akun (neraca / neraca saldo)', cols: [['acct', 'Kode atau nama akun', 1], ['debit', 'Debit'], ['credit', 'Kredit']] },
   openInvoices: { label: 'Faktur belum lunas (saldo awal piutang)', cols: [['customer', 'Pelanggan', 1], ['number', 'No. faktur'], ['date', 'Tanggal', 1], ['dueDate', 'Jatuh tempo'], ['amount', 'Sisa tagihan', 1]] },
   openBills: { label: 'Tagihan belum lunas (saldo awal utang)', cols: [['vendor', 'Pemasok', 1], ['number', 'No. tagihan'], ['date', 'Tanggal', 1], ['dueDate', 'Jatuh tempo'], ['amount', 'Sisa tagihan', 1]] },
 };
-let IMPORT = null;
+let IMPORT = null, IMPORT_SRC = 'auto';
+const IMPORT_SOURCES = { auto: 'Excel / lainnya', accurate: 'Accurate', jurnal: 'Jurnal.id (Mekari)', qbo: 'QuickBooks Online' };
 function pageImport(params) {
   const kind = IMPORT_KINDS[params.kind] ? params.kind : 'customers';
+  if (params.src && IMPORT_SOURCES[params.src]) IMPORT_SRC = params.src;
   afterRender(bindImport);
   const K = IMPORT_KINDS[kind];
   return pageHead('Impor Data') + settingsTabs('#/import') + `<div class="card import-card" data-import-kind="${kind}">
     <p class="muted">Pindahkan data dari aplikasi lain (Excel, Accurate, Jurnal, Zahir, dll.). Unggah <b>.xlsx</b> atau <b>.csv</b>; kolom dicocokkan otomatis berdasarkan judul kolom dan dapat Anda ubah sebelum diimpor.</p>
     <div class="filters" data-filters><select class="input" name="kind">${Object.entries(IMPORT_KINDS).map(([k, v]) => `<option value="${k}" ${k === kind ? 'selected' : ''}>${v.label}</option>`).join('')}</select>
+      <select class="input" name="src" title="Aplikasi asal: menentukan format tanggal/angka dan pencocokan kolom">${Object.entries(IMPORT_SOURCES).map(([k, v]) => `<option value="${k}" ${k === IMPORT_SRC ? 'selected' : ''}>Dari: ${v}</option>`).join('')}</select>
+      <a class="btn link" href="#/migrate">Panduan migrasi</a>
       <label class="btn primary">${icon('upload', 16)} Pilih file<input type="file" accept=".xlsx,.csv,text/csv" data-imp-file hidden></label>
       <button class="btn" data-imp-tpl>${icon('download', 16)} Unduh templat</button></div>
-    ${kind === 'opening' ? `<div class="grid g3">${field('Tanggal saldo awal', `<input class="input" type="date" data-imp-date value="${addDays(todayISO().slice(0, 4) + '-01-01', -1)}">`)}</div><p class="muted small">Selisih debit/kredit dan saldo piutang/utang dicatat ke akun <b>Ekuitas Saldo Awal</b>. Impor faktur/tagihan belum lunas secara terpisah agar rincian piutang/utang per pelanggan tersedia — jangan sertakan akun Piutang/Utang Usaha di sini.</p>` : ''}
+    ${kind === 'opening' ? `<div class="grid g3">${field('Tanggal saldo awal', `<input class="input" type="date" data-imp-date value="${addDays(todayISO().slice(0, 4) + '-01-01', -1)}">`)}</div><p class="muted small">Selisih debit/kredit dicatat ke akun <b>Ekuitas Saldo Awal</b>. Baris akun Piutang/Utang Usaha <b>dilewati</b> otomatis — impor faktur/tagihan belum lunas secara terpisah agar rincian per pelanggan/pemasok tersedia; setelah keduanya diimpor, saldo Ekuitas Saldo Awal kembali nol bila data lengkap.</p>` : ''}
     <div data-imp-map></div></div>`;
 }
 function importTemplate(kind) {
   const K = IMPORT_KINDS[kind];
-  const sample = { customers: ['PT Contoh Jaya', 'PT Contoh Jaya', 'finance@contoh.co.id', '021-555123', 'Jl. Sudirman 1, Jakarta', '01.234.567.8-901.000', '', 30], vendors: ['CV Pemasok', 'CV Pemasok', 'ap@pemasok.id', '', 'Bandung', '', 30], items: ['Kursi kantor', 'KRS-01', 'persediaan', 750000, 500000, 20, 5, 'Kursi ergonomis', '000000', 'UM.0018'], opening: ['1-1100', 25000000, ''], openInvoices: ['PT Contoh Jaya', 'INV-LAMA-01', '2025-12-15', '2026-01-14', 5550000], openBills: ['CV Pemasok', 'B-77', '2025-12-20', '2026-01-19', 3300000] }[kind];
+  const sample = { accounts: ['1-1100', 'Kas Kecil', 'Kas & Bank', ''], customers: ['PT Contoh Jaya', 'PT Contoh Jaya', 'finance@contoh.co.id', '021-555123', 'Jl. Sudirman 1, Jakarta', '01.234.567.8-901.000', '', 30], vendors: ['CV Pemasok', 'CV Pemasok', 'ap@pemasok.id', '', 'Bandung', '', 30], items: ['Kursi kantor', 'KRS-01', 'persediaan', 750000, 500000, 20, 5, 'Kursi ergonomis', '000000', 'UM.0018'], opening: ['1-1100', 25000000, ''], openInvoices: ['PT Contoh Jaya', 'INV-LAMA-01', '2025-12-15', '2026-01-14', 5550000], openBills: ['CV Pemasok', 'B-77', '2025-12-20', '2026-01-19', 3300000] }[kind];
   downloadBlob(`templat-impor-${kind}.xlsx`, xlsxBlob([{ name: K.label.slice(0, 31), rows: [K.cols.map(c => c[1]), sample], bold: [0], widths: K.cols.map(() => 22) }]));
 }
 function bindImport(root) {
@@ -247,11 +252,62 @@ function bindImport(root) {
   if (IMPORT?.kind === kind) drawImportMap(box);
 }
 const detectDelim = t => { const l = t.split(/\r?\n/)[0] || ''; return (l.match(/;/g) || []).length > (l.match(/,/g) || []).length ? ';' : (l.includes('\t') ? '\t' : ','); };
-const normH = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+const normH = s => String(s).toLowerCase().replace(/#/g, 'no').replace(/[^a-z0-9]/g, '');
+/* Judul kolom ekspor Accurate, Jurnal.id, QuickBooks Online (dinormalisasi) */
+const IMPORT_ALIASES = {
+  name: ['nama', 'namapelanggan', 'namapemasok', 'customer', 'vendor', 'supplier', 'produk', 'item', 'namatampilan', 'displayname', 'name', 'namabarang', 'namabarangjasa', 'namaproduk', 'productservicename', 'productservice', 'namaakun', 'account', 'accountname', 'fullname'],
+  company: ['perusahaan', 'namaperusahaan', 'companyname', 'company'],
+  email: ['surel', 'email', 'emailaddress'],
+  phone: ['telp', 'hp', 'nohp', 'telepon', 'notelepon', 'phone', 'phonenumbers', 'mobile', 'handphone', 'nohandphone'],
+  address: ['alamat', 'alamatpenagihan', 'billingaddress', 'alamattagihan', 'billingstreet', 'address'],
+  npwp: ['npwp', 'nonpwp', 'taxid', 'taxregistrationnumber'],
+  terms: ['syaratpembayaran', 'termin', 'terms', 'paymentterms'],
+  price: ['hargajual', 'harga', 'salespricerate', 'salesprice', 'price', 'rate', 'hargajualsatuan', 'unitprice'],
+  cost: ['hargabeli', 'hpp', 'purchasecost', 'cost', 'hargabelisatuan', 'biaya'],
+  qtyStart: ['stok', 'qty', 'stokawal', 'quantityonhand', 'qtyonhand', 'kuantitas', 'kuantitasawal'],
+  sku: ['sku', 'kodebarang', 'kodeproduk', 'nobarang', 'kode', 'itemcode'],
+  type: ['tipe', 'jenis', 'type', 'tipeakun', 'kategori', 'kategoriakun', 'accounttype', 'jenisbarang', 'tipebarang', 'tipepersediaan'],
+  unit: ['satuan', 'unit', 'unitofmeasure'],
+  desc: ['deskripsi', 'keterangan', 'description', 'salesdescription'],
+  code: ['kodeakun', 'noakun', 'nomorakun', 'accountnumber', 'number', 'accountno', 'kode'],
+  acct: ['kodeakun', 'akun', 'account', 'noakun', 'namaakun', 'accountnumber'],
+  debit: ['debet', 'dr', 'debit', 'saldodebit', 'saldodebet'],
+  credit: ['kredit', 'cr', 'credit', 'saldokredit'],
+  amount: ['sisa', 'saldo', 'jumlah', 'total', 'openbalance', 'balance', 'sisatagihan', 'amountdue', 'saldoterutang', 'sisapiutang', 'sisahutang', 'sisautang'],
+  number: ['nofaktur', 'nomor', 'no', 'num', 'nomortransaksi', 'notransaksi', 'invoiceno', 'billno', 'refno'],
+  date: ['tanggal', 'tgl', 'date', 'tanggaltransaksi', 'transactiondate', 'tglfaktur'],
+  dueDate: ['jatuhtempo', 'duedate', 'tanggaljatuhtempo', 'tgljatuhtempo'],
+  customer: ['pelanggan', 'customer', 'namapelanggan', 'customername'],
+  vendor: ['pemasok', 'supplier', 'vendor', 'namapemasok', 'vendorname', 'namasupplier'],
+};
+/* Tipe akun dari kosakata Accurate / Jurnal.id / QuickBooks → tipe BukuKas */
+function mapAcctType(raw) {
+  const t = normH(raw);
+  if (!t) return null;
+  if (ATYPE[raw]) return raw;
+  const R = [
+    [/^(kasbank|kasdanbank|bank|kas|cash)/, 'bank'], [/(creditcard|kartukredit)/, 'cc'],
+    [/(accountsreceivable|^piutangusaha|^akunpiutang|^piutangdagang|^ar$)/, 'ar'], [/(accountspayable|^utangusaha|^hutangusaha|^akunhutang|^akunutang|^utangdagang|^hutangdagang|^ap$)/, 'ap'],
+    [/(persediaan|inventory)/, 'inventory'], [/^(akumulasi|depresiasiamortisasi|depresiasidanamortisasi|accumulateddep)/, 'fa'], [/(asettetap|aktivatetap|hartatetap|fixedasset)/, 'fa'],
+    [/(asetlancarlain|aktivalancarlain|othercurrentasset|piutanglain|uangmuka|biayadibayardimuka)/, 'oca'], [/(asetlain|aktivalain|otherasset)/, 'oa'],
+    [/(liabilitasjangkapanjang|kewajibanjangkapanjang|utangjangkapanjang|hutangjangkapanjang|longterm)/, 'ltl'],
+    [/(liabilitaslancar|kewajibanlancar|utanglancar|hutanglancar|othercurrentliab|utanglain|hutanglain|liabilit|kewajiban)/, 'ocl'],
+    [/(ekuitas|modal|equity|labaditahan)/, 'equity'],
+    [/(hargapokok|hpp|costofgoods|costofsales|bebanpokok)/, 'cogs'],
+    [/(pendapatanlain|otherincome|pendapatandiluarusaha)/, 'oi'], [/(bebanlain|otherexpense|biayalain|bebandiluarusaha)/, 'oe'],
+    [/(pendapatan|penjualan|income|revenue|sales)/, 'income'], [/(beban|biaya|expense)/, 'expense'],
+  ];
+  for (const [re, k] of R) if (re.test(t)) return k;
+  return null;
+}
+
 function drawImportMap(box) {
   const K = IMPORT_KINDS[IMPORT.kind];
-  const guess = col => { const keys = [normH(col[1]), normH(col[0]), ...({ name: ['nama', 'namapelanggan', 'namapemasok', 'customer', 'vendor', 'supplier', 'produk', 'item'], email: ['surel'], phone: ['telp', 'hp', 'nohp', 'telepon'], address: ['alamat'], price: ['hargajual', 'harga'], cost: ['hargabeli', 'hpp'], qtyStart: ['stok', 'qty', 'stokawal'], acct: ['kodeakun', 'akun', 'account'], debit: ['debet', 'dr'], credit: ['kredit', 'cr'], amount: ['sisa', 'saldo', 'jumlah', 'total'], number: ['nofaktur', 'nomor', 'no'], date: ['tanggal', 'tgl'], dueDate: ['jatuhtempo', 'duedate'], customer: ['pelanggan'], vendor: ['pemasok', 'supplier'] }[col[0]] || [])]; return IMPORT.head.findIndex(h => keys.includes(normH(h))); };
-  const map = K.cols.map(c => guess(c));
+  const H = IMPORT.head.map(normH), used = new Set();
+  const guess = col => { const keys = [normH(col[1]), normH(col[0]), ...(IMPORT_ALIASES[col[0]] || [])]; for (const k of keys) { const i = H.findIndex((h, j) => h === k && !used.has(j)); if (i >= 0) { used.add(i); return i; } } return -1; };
+  // kolom wajib dicocokkan lebih dulu agar tidak "direbut" kolom opsional
+  const order = K.cols.map((c, i) => i).sort((a, b) => (K.cols[b][2] ? 1 : 0) - (K.cols[a][2] ? 1 : 0));
+  const map = []; for (const i of order) map[i] = guess(K.cols[i]);
   $('[data-imp-map]', box).innerHTML = `<h3 class="section-title">Cocokkan kolom · ${IMPORT.rows.length} baris</h3>
     <div class="grid g4">${K.cols.map((c, i) => field(c[1] + (c[2] ? ' *' : ''), `<select class="input" data-map="${c[0]}"><option value="-1">— Lewati —</option>${IMPORT.head.map((h, j) => `<option value="${j}" ${map[i] === j ? 'selected' : ''}>${esc(h)}</option>`).join('')}</select>`)).join('')}</div>
     <div data-imp-prev></div><div class="right"><button class="btn primary" data-imp-run>Impor ${IMPORT.rows.length} baris</button></div>`;
@@ -267,17 +323,17 @@ function importRecords(box) {
     for (const [k] of K.cols) o[k] = m[k] >= 0 ? r[m[k]] ?? '' : '';
     for (const k of ['date', 'dueDate']) if (k in o) o[k] = normDate(o[k]);
     for (const [k, , req] of K.cols) if (req && String(o[k]).trim() === '') o._err = `${K.cols.find(c => c[0] === k)[1]} kosong`;
+    if (IMPORT.kind === 'accounts' && !o._err) { const t = mapAcctType(o.type); if (t) o._type = t; else o._err = `Tipe "${o.type}" tidak dikenali`; }
     return o;
   });
 }
 function normDate(v) {
   if (typeof v === 'number') return excelDate(v);
   v = String(v || '').trim(); if (!v) return '';
-  let m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
-  m = v.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/); if (m) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
-  return '';
+  const m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+  return parseBankDate(v, IMPORT_SRC === 'qbo' ? 'mdy' : 'dmy') || '';
 }
-const impNum = v => { if (typeof v === 'number') return v; const a = String(v).trim() === '' ? null : parseAmount(String(v)); return a ? a.v * a.sign : 0; };
+const impNum = v => { if (typeof v === 'number') return v; const a = String(v).trim() === '' ? null : parseAmount(String(v), IMPORT_SRC === 'qbo' ? 'en' : 'id'); return a ? a.v * a.sign : 0; };
 async function runImport(box) {
   const kind = IMPORT.kind;
   const recs = importRecords(box).filter(r => !r._err);
@@ -288,7 +344,15 @@ async function runImport(box) {
   const party = (coll, name) => { let c = findParty(DB[coll], name) || findParty(newParties[coll], name); if (!c) { c = { id: uid(), name: String(name).trim(), terms: DB.company.defaultTerms, active: true, created: now }; newParties[coll].push(c); ops.push({ coll, data: c }); } return c; };
   const OPEN = sysAcct('opening')?.id;
   let skipped = 0, zero = 0;
-  if (kind === 'customers' || kind === 'vendors') {
+  if (kind === 'accounts') {
+    const codes = new Set(DB.accounts.map(a => String(a.code || '').toLowerCase()).filter(Boolean)), names = new Set(DB.accounts.map(a => a.name.toLowerCase()));
+    for (const r of recs) {
+      const code = String(r.code || '').trim(), name = String(r.name).trim();
+      if ((code && codes.has(code.toLowerCase())) || names.has(name.toLowerCase())) { skipped++; continue; }
+      codes.add(code.toLowerCase()); names.add(name.toLowerCase());
+      ops.push({ coll: 'accounts', data: { id: uid(), code, name, type: r._type, desc: String(r.desc || ''), active: true } });
+    }
+  } else if (kind === 'customers' || kind === 'vendors') {
     for (const r of recs) {
       if (findParty(DB[kind], r.name)) { skipped++; continue; }
       ops.push({ coll: kind, data: { id: uid(), created: now, active: true, name: String(r.name).trim(), company: String(r.company || ''), email: String(r.email || ''), phone: String(r.phone || ''), address: String(r.address || ''), npwp: String(r.npwp || ''), nik: String(r.nik || ''), terms: r.terms === '' ? DB.company.defaultTerms : num(r.terms) } });
@@ -304,9 +368,12 @@ async function runImport(box) {
     const lines = [];
     for (const r of recs) {
       const key = String(r.acct).trim().toLowerCase();
-      const a = DB.accounts.find(x => String(x.code).toLowerCase() === key || x.name.toLowerCase() === key);
+      if (/^(total|jumlah|grand ?total|saldo akhir)\b/.test(key)) continue;
+      const find = k => DB.accounts.find(x => (x.code && String(x.code).toLowerCase() === k) || x.name.toLowerCase() === k);
+      // "1-1100 Kas" / "1100 · Kas" / "Kas (1-1100)"
+      const a = find(key) || find(key.split(/[\s·:-]+(?=\D)/)[0].trim()) || find(key.replace(/^[\d.\-]+\s*[·:-]?\s*/, '')) || find((key.match(/\(([^)]+)\)\s*$/) || [])[1] || '') || find(key.replace(/\s*\([^)]*\)\s*$/, ''));
       if (!a) { toast(`Akun "${r.acct}" tidak ditemukan`, 'err'); return; }
-      if (['ar', 'ap'].includes(a.type)) { toast(`Akun ${a.name}: gunakan impor faktur/tagihan belum lunas untuk piutang/utang`, 'err'); return; }
+      if (['ar', 'ap'].includes(a.type) || ['ar', 'ap'].includes(a.sys)) { skipped++; continue; }
       const dr = impNum(r.debit), cr = impNum(r.credit);
       if (dr || cr) lines.push({ acct: a.id, debit: dr, credit: cr, desc: 'Saldo awal' });
     }
@@ -325,7 +392,7 @@ async function runImport(box) {
       else ops.push({ coll: 'bills', data: Object.assign(base, { number: String(r.number || ''), vendorId: c.id, lines: [{ acct: OPEN, desc: 'Saldo awal utang' + (r.number ? ' ' + r.number : ''), qty: 1, rate: amt }], approval: { status: 'approved', by: 'Impor saldo awal', at: now } }) });
     }
   }
-  const why = [skipped && `${skipped} baris sudah ada`, zero && `${zero} baris bernilai nol`].filter(Boolean).join(', ');
+  const why = [skipped && (kind === 'opening' ? `${skipped} baris piutang/utang usaha` : `${skipped} baris sudah ada`), zero && `${zero} baris bernilai nol`].filter(Boolean).join(', ');
   if (!ops.length) { toast(`Tidak ada data baru${why ? ` (${why})` : ''}`, 'err'); return; }
   if (!await confirmDialog(`Impor ${ops.length} catatan${why ? ` (dilewati: ${why})` : ''}?`, { okText: 'Impor' })) return;
   try {
