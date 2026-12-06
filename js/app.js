@@ -15,11 +15,12 @@ const NAV = [
   ['banking', '#/banking', 'Perbankan', 'bank'],
   ['accounting', '#/accounts', 'Akuntansi', 'book'],
   ['reports', '#/reports', 'Laporan', 'chart'],
+  ['assistant', '#/assistant', 'Asisten AI', 'spark'],
   ['settings', '#/settings', 'Pengaturan', 'gear'],
 ];
 const NEW_MENU = [
   ['Pelanggan', [['invoice', 'Faktur'], ['payment', 'Terima pembayaran'], ['estimate', 'Penawaran'], ['salesReceipt', 'Kuitansi penjualan'], ['creditMemo', 'Nota kredit'], ['salesOrder', 'Pesanan penjualan'], ['delivery', 'Surat jalan'], ['customer', 'Pelanggan baru']]],
-  ['Pemasok', [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['purchaseOrder', 'Pesanan pembelian'], ['vendorCredit', 'Kredit pemasok'], ['goodsReceipt', 'Penerimaan barang'], ['expenseClaim', 'Klaim biaya karyawan'], ['vendor', 'Pemasok baru']]],
+  ['Pemasok', [['expense', 'Pengeluaran'], ['bill', 'Tagihan'], ['billPayment', 'Bayar tagihan'], ['purchaseOrder', 'Pesanan pembelian'], ['vendorCredit', 'Kredit pemasok'], ['goodsReceipt', 'Penerimaan barang'], ['expenseClaim', 'Klaim biaya karyawan'], ['aiReceipt', 'Pengeluaran dari foto struk (AI)'], ['vendor', 'Pemasok baru']]],
   ['Lainnya', [['deposit', 'Setoran bank'], ['transfer', 'Transfer'], ['journal', 'Jurnal umum'], ['recurring', 'Transaksi berulang'], ['asset', 'Aset tetap'], ['item', 'Produk/layanan']]],
   ['Persediaan & gaji', [['stockTransfer', 'Transfer stok'], ['stockAdjustment', 'Stok opname'], ['production', 'Produksi'], ['landedCost', 'Biaya pendaratan'], ['payrun', 'Proses gaji'], ['employeeLoan', 'Kasbon karyawan'], ['timeEntry', 'Catat waktu kerja'], ['employee', 'Karyawan baru']]],
 ];
@@ -77,6 +78,7 @@ route('/landed-costs', () => pageLandedCosts(), 'inventory');
 route('/petty-cash', () => pagePettyCash(), 'banking');
 route('/loans', () => pageLoans(), 'payroll');
 route('/group', () => pageGroup(), 'settings');
+route('/assistant', () => pageAssistant(), 'assistant');
 
 
 function buildChrome() {
@@ -97,6 +99,7 @@ function updateChrome() {
     $('.side-foot').textContent = 'Tersinkron dengan server';
   } else { um.innerHTML = ''; $('.side-foot').textContent = 'Mode lokal · data di browser ini'; }
   applyNavPerms();
+  offlineIndicator();
 }
 
 function startNew(t, partyId) {
@@ -110,6 +113,7 @@ function startNew(t, partyId) {
     case 'item': return openItemForm();
     case 'employee': return openEmployeeForm(null);
     case 'timeEntry': return openTimeForm(null);
+    case 'aiReceipt': return aiReceiptFlow();
     case 'salesOrder': return openTxn(t, null, { customerId: party });
     case 'delivery': return openDeliveryForm(null, { customerId: party });
     case 'recurring': return openRecurringForm(null);
@@ -247,9 +251,19 @@ document.addEventListener('keydown', e => {
 window.addEventListener('hashchange', () => { if (!document.body.classList.contains('auth-mode')) render(); });
 window.addEventListener('storage', e => { if (!isRemote() && e.key === STORE_KEY) { loadDB(); refresh(); } });
 
+/* Server tak terjangkau: buka salinan data terakhir di perangkat ini */
+async function startOffline() {
+  API.mode = 'remote'; DB = emptyDB();
+  const at = await offlineLoadCache();
+  if (!at) { API.mode = 'local'; return false; }
+  buildChrome(); setOffline(true); enterApp();
+  toast(`Offline — menampilkan data per ${fmtDate(at.slice(0, 10))} ${at.slice(11, 16)}. Perubahan dikirim saat tersambung.`);
+  return true;
+}
 (async function start() {
   initTooltip();
   API.mode = await detectMode();
+  if (!isRemote() && location.protocol !== 'file:' && localStorage.getItem(LAST_KEY) && await startOffline()) return;
   if (!isRemote()) { loadDB(); buildChrome(); enterApp(); return; }
   DB = emptyDB();
   buildChrome();
@@ -258,7 +272,9 @@ window.addEventListener('storage', e => { if (!isRemote() && e.key === STORE_KEY
     API.user = me.user;
     await loadRemote();
     enterApp();
+    offlineLoadBox(); if (OFFLINE.box.length) offlineFlush();
   } catch (e) {
+    if (e.status === 0 && await startOffline()) return;
     showAuth(e.status === 401 ? '' : e.message);
   }
 })();

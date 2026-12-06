@@ -559,3 +559,30 @@ code { font-size: 12px; }
 .a1-tbl tr.sec td { background: #f1f3f5; font-weight: 700; }
 .a1-tbl tr.tot td { font-weight: 700; }
 .page-break { break-after: page; height: 0; }
+
+/* Asisten AI */
+.ai-wrap { max-width: 920px; }
+.ai-log { min-height: 320px; max-height: calc(100vh - 330px); overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.ai-msg { max-width: 85%; padding: 10px 14px; border-radius: 12px; line-height: 1.5; }
+.ai-msg p { margin: 0 0 6px; } .ai-msg p:last-child { margin-bottom: 0; }
+.ai-msg ul, .ai-msg ol { margin: 4px 0 6px 18px; padding: 0; }
+.ai-msg.user { align-self: flex-end; background: var(--brand, #0e7a4f); color: #fff; }
+.ai-msg.assistant { align-self: flex-start; background: var(--bg-soft, #f3f5f4); }
+.ai-msg .table-wrap { margin: 6px 0; background: #fff; border-radius: 8px; }
+.ai-empty { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; align-content: flex-start; }
+.ai-empty p { width: 100%; margin: 0; }
+.ai-empty .chip { cursor: pointer; border: 1px solid var(--line, #dde2df); background: #fff; }
+.ai-input { display: flex; gap: 8px; margin: 12px 0 6px; align-items: flex-end; }
+.ai-input textarea { flex: 1; resize: vertical; }
+
+/* Status koneksi / antrean offline */
+.net-state { border: 0; border-radius: 999px; padding: 5px 12px; font-size: 12.5px; font-weight: 600; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.net-state[hidden] { display: none; }
+.net-state.off { background: #fdecea; color: #a8261b; }
+.net-state.sync { background: #e6f4ec; color: #0a5c3b; }
+.net-state.warn { background: #fff4e0; color: #8a5300; }
+
+/* Pilihan bahasa */
+.lang-switch { display: flex; gap: 4px; padding: 0 16px 6px; margin-top: auto; }
+.lang-switch button { background: transparent; border: 1px solid rgba(255,255,255,.25); color: rgba(255,255,255,.75); border-radius: 6px; padding: 2px 8px; font-size: 11.5px; cursor: pointer; }
+html[lang=id] .lang-switch [data-set-lang=id], html[lang=en] .lang-switch [data-set-lang=en] { background: rgba(255,255,255,.15); color: #fff; }

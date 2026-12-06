@@ -1001,7 +1001,8 @@ function printDocHTML(type, d) {
   const isPO = type === 'purchaseOrder';
   const party = isPO ? (getVendor(d.vendorId) || {}) : (getCustomer(d.customerId) || {});
   const co = DB.company, cur = curOf(d), M = v => moneyC(v, cur);
-  const title = { invoice: 'FAKTUR', salesReceipt: 'KUITANSI PENJUALAN', estimate: 'PENAWARAN HARGA', creditMemo: 'NOTA KREDIT', purchaseOrder: 'PESANAN PEMBELIAN', salesOrder: 'PESANAN PENJUALAN', delivery: 'SURAT JALAN' }[type];
+  const title = dl({ invoice: 'FAKTUR', salesReceipt: 'KUITANSI PENJUALAN', estimate: 'PENAWARAN HARGA', creditMemo: 'NOTA KREDIT', purchaseOrder: 'PESANAN PEMBELIAN', salesOrder: 'PESANAN PENJUALAN', delivery: 'SURAT JALAN' }[type]);
+  const DD = docDate;
   const isDN = type === 'delivery';
   let totalsHTML, linesHTML;
   if (isDN) {
@@ -1010,40 +1011,40 @@ function printDocHTML(type, d) {
   } else if (isPO) {
     const t = purchaseTotals(d);
     linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || acctName(l.acct) || '')}</b><div>${esc(l.desc)}</div></td><td class="num">${_nf.format(l.qty)}</td><td class="num">${M(l.rate)}</td><td class="num">${M(l.qty * l.rate)}</td></tr>`).join('');
-    totalsHTML = `<tr><td>Subtotal</td><td class="num">${M(t.subtotal)}</td></tr>${t.tax ? `<tr><td>PPN (${num(d.taxRate)}%)</td><td class="num">${M(t.tax)}</td></tr>` : ''}<tr class="g"><td>Total</td><td class="num">${M(t.total)}</td></tr>`;
+    totalsHTML = `<tr><td>${dl('Subtotal')}</td><td class="num">${M(t.subtotal)}</td></tr>${t.tax ? `<tr><td>${dl('PPN')} (${num(d.taxRate)}%)</td><td class="num">${M(t.tax)}</td></tr>` : ''}<tr class="g"><td>${dl('Total')}</td><td class="num">${M(t.total)}</td></tr>`;
   } else {
     const t = salesTotals(d);
     const paid = type === 'invoice' ? paidOn('invoice', d.id) : type === 'creditMemo' ? sum(d.applied || [], a => a.amount) : t.total;
     linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || '')}</b><div>${esc(l.desc)}</div></td><td class="num">${_nf.format(l.qty)}</td><td class="num">${M(l.rate)}</td><td class="num">${M(l.qty * l.rate)}</td></tr>`).join('');
-    totalsHTML = `<tr><td>Subtotal</td><td class="num">${M(t.subtotal)}</td></tr>
-      ${t.discount ? `<tr><td>Diskon (${num(d.discountPct)}%)</td><td class="num">-${M(t.discount)}</td></tr>` : ''}
+    totalsHTML = `<tr><td>${dl('Subtotal')}</td><td class="num">${M(t.subtotal)}</td></tr>
+      ${t.discount ? `<tr><td>${dl('Diskon')} (${num(d.discountPct)}%)</td><td class="num">-${M(t.discount)}</td></tr>` : ''}
       <tr><td>${esc(co.taxName)} (${num(d.taxRate)}%)</td><td class="num">${M(t.tax)}</td></tr>
-      <tr class="g"><td>Total</td><td class="num">${M(t.total)}</td></tr>
-      ${type === 'invoice' ? `<tr><td>Dibayar</td><td class="num">${M(paid)}</td></tr><tr class="g"><td>Saldo terutang</td><td class="num">${M(t.total - paid)}</td></tr>` : ''}
-      ${type === 'creditMemo' ? `<tr><td>Diterapkan</td><td class="num">${M(paid)}</td></tr><tr class="g"><td>Sisa kredit</td><td class="num">${M(t.total - paid)}</td></tr>` : ''}
-      ${cur !== HOME_CUR ? `<tr><td class="muted">Kurs ${cur}</td><td class="num muted">${money(fx(d))}</td></tr>` : ''}`;
+      <tr class="g"><td>${dl('Total')}</td><td class="num">${M(t.total)}</td></tr>
+      ${type === 'invoice' ? `<tr><td>${dl('Dibayar')}</td><td class="num">${M(paid)}</td></tr><tr class="g"><td>${dl('Saldo terutang')}</td><td class="num">${M(t.total - paid)}</td></tr>` : ''}
+      ${type === 'creditMemo' ? `<tr><td>${dl('Diterapkan')}</td><td class="num">${M(paid)}</td></tr><tr class="g"><td>${dl('Sisa kredit')}</td><td class="num">${M(t.total - paid)}</td></tr>` : ''}
+      ${cur !== HOME_CUR ? `<tr><td class="muted">${dl('Kurs')} ${cur}</td><td class="num muted">${money(fx(d))}</td></tr>` : ''}`;
   }
-  const meta = [['No.', `<b>${esc(d.number || '')}</b>`], ['Tanggal', fmtDateLong(d.date)]];
-  if (type === 'invoice') { meta.push(['Jatuh tempo', fmtDateLong(d.dueDate)]); if (d.fpNumber) meta.push(['No. Faktur Pajak', esc(d.fpNumber)]); }
-  if (type === 'estimate') meta.push(['Berlaku sampai', fmtDateLong(d.expiryDate)]);
-  if (type === 'salesReceipt') meta.push(['Metode', esc(d.method)]);
-  if (isPO) meta.push(['Dikirim paling lambat', fmtDateLong(d.dueDate)]);
-  if (type === 'salesOrder' && d.shipDate) meta.push(['Tanggal kirim', fmtDateLong(d.shipDate)]);
-  if (isDN && d.soId) meta.push(['No. Pesanan', esc(getTxn('salesOrder', d.soId)?.number || '')]);
-  if (isDN && DB.warehouses.length > 1) meta.push(['Gudang', esc(whName(d.warehouseId))]);
-  if (d.projectId) meta.push(['Proyek', esc(className(d.projectId))]);
+  const meta = [[dl('No.'), `<b>${esc(d.number || '')}</b>`], [dl('Tanggal'), DD(d.date)]];
+  if (type === 'invoice') { meta.push([dl('Jatuh tempo'), DD(d.dueDate)]); if (d.fpNumber) meta.push([dl('No. Faktur Pajak'), esc(d.fpNumber)]); }
+  if (type === 'estimate') meta.push([dl('Berlaku sampai'), DD(d.expiryDate)]);
+  if (type === 'salesReceipt') meta.push([dl('Metode'), esc(d.method)]);
+  if (isPO) meta.push([dl('Dikirim paling lambat'), DD(d.dueDate)]);
+  if (type === 'salesOrder' && d.shipDate) meta.push([dl('Tanggal kirim'), DD(d.shipDate)]);
+  if (isDN && d.soId) meta.push([dl('No. Pesanan'), esc(getTxn('salesOrder', d.soId)?.number || '')]);
+  if (isDN && DB.warehouses.length > 1) meta.push([dl('Gudang'), esc(whName(d.warehouseId))]);
+  if (d.projectId) meta.push([dl('Proyek'), esc(className(d.projectId))]);
   const tpl = co.invoiceTemplate || {};
   return `<div class="print-doc tpl-${esc(tpl.layout || 'classic')}" style="--pd:${/^#[0-9a-f]{6}$/i.test(tpl.color || '') ? tpl.color : '#0e7a4f'}">
     <div class="pd-head">
       <div>${pdLogo(co)}<h2>${esc(co.legalName || co.name)}</h2><div class="pre">${esc(co.address)}</div><div>${esc(co.phone)} · ${esc(co.email)}</div>${co.npwp ? `<div>NPWP: ${esc(co.npwp)}</div>` : ''}</div>
       <div class="pd-title"><h1>${title}</h1><table>${meta.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table></div>
     </div>
-    <div class="pd-bill"><div class="muted">${isPO ? 'KEPADA PEMASOK' : isDN ? 'KIRIM KEPADA' : ['estimate', 'salesOrder'].includes(type) ? 'DITUJUKAN KEPADA' : 'DITAGIHKAN KEPADA'}</div><b>${esc(party.company || party.name || '')}</b><div class="pre">${esc(isPO ? party.address : (d.shipAddr || d.billAddr || party.address))}</div>${party.npwp ? `<div>NPWP: ${esc(party.npwp)}</div>` : ''}${isPO && d.shipTo ? `<div class="muted" style="margin-top:8px">KIRIM KE</div><div>${esc(d.shipTo)}</div>` : ''}</div>
-    <table class="pd-lines"><thead><tr><th>#</th>${isDN ? '<th>Barang</th><th>SKU</th><th class="num">Kuantitas</th><th>Satuan</th>' : `<th>${isPO ? 'Barang / Jasa' : 'Produk / Layanan'}</th><th class="num">Kuantitas</th><th class="num">Harga</th><th class="num">Jumlah</th>`}</tr></thead><tbody>${linesHTML}</tbody></table>
+    <div class="pd-bill"><div class="muted">${dl(isPO ? 'KEPADA PEMASOK' : isDN ? 'KIRIM KEPADA' : ['estimate', 'salesOrder'].includes(type) ? 'DITUJUKAN KEPADA' : 'DITAGIHKAN KEPADA')}</div><b>${esc(party.company || party.name || '')}</b><div class="pre">${esc(isPO ? party.address : (d.shipAddr || d.billAddr || party.address))}</div>${party.npwp ? `<div>NPWP: ${esc(party.npwp)}</div>` : ''}${isPO && d.shipTo ? `<div class="muted" style="margin-top:8px">KIRIM KE</div><div>${esc(d.shipTo)}</div>` : ''}</div>
+    <table class="pd-lines"><thead><tr><th>#</th>${isDN ? `<th>${dl('Barang')}</th><th>SKU</th><th class="num">${dl('Kuantitas')}</th><th>${dl('Satuan')}</th>` : `<th>${dl(isPO ? 'Barang / Jasa' : 'Produk / Layanan')}</th><th class="num">${dl('Kuantitas')}</th><th class="num">${dl('Harga')}</th><th class="num">${dl('Jumlah')}</th>`}</tr></thead><tbody>${linesHTML}</tbody></table>
     ${isDN ? '' : `<div class="pd-totals"><table>${totalsHTML}</table></div>`}
     ${d.note || (isPO && d.memo) ? `<div class="pd-note pre">${esc(d.note || d.memo)}</div>` : ''}
-    ${type === 'invoice' && co.payInstructions ? `<div class="pd-note pre"><b>Cara pembayaran</b>\n${esc(co.payInstructions)}</div>` : ''}
-    ${isDN ? `<div class="pd-signs"><div>Penerima<br><br><br>(________________)</div><div>Pengirim / sopir<br><br><br>(________________)</div><div>Hormat kami<br><br><br>(${esc(tpl.signerName || '________________')})</div></div>` : pdSign(co)}${tpl.footer ? `<div class="pd-foot">${esc(tpl.footer)}</div>` : ''}
+    ${type === 'invoice' && co.payInstructions ? `<div class="pd-note pre"><b>${dl('Cara pembayaran')}</b>\n${esc(co.payInstructions)}</div>` : ''}
+    ${isDN ? `<div class="pd-signs"><div>${dl('Penerima')}<br><br><br>(________________)</div><div>${dl('Pengirim / sopir')}<br><br><br>(________________)</div><div>${dl('Hormat kami')}<br><br><br>(${esc(tpl.signerName || '________________')})</div></div>` : pdSign(co, dl('Hormat kami,'))}${tpl.footer ? `<div class="pd-foot">${esc(tpl.footer)}</div>` : ''}
   </div>`;
 }
 /* Logo & tanda tangan dari Pengaturan › Tampilan dokumen */

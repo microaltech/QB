@@ -329,6 +329,7 @@ function pageDocSettings() {
   return pageHead('Tampilan Dokumen') + settingsTabs('#/doc-settings') + `<div class="doc-settings">
     <form class="card stack-form" data-docset onsubmit="return false">
       ${field('Tata letak', `<select class="input" name="layout">${[['classic', 'Klasik'], ['modern', 'Modern (blok warna)'], ['compact', 'Ringkas']].map(([k, v]) => `<option value="${k}" ${(t.layout || 'classic') === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`)}
+      ${field('Bahasa dokumen', `<select class="input" name="lang">${[['id', 'Bahasa Indonesia'], ['en', 'English'], ['both', 'Dwibahasa (Indonesia / English)']].map(([k, v]) => `<option value="${k}" ${(t.lang || 'id') === k ? 'selected' : ''}>${v}</option>`).join('')}</select>`)}
       ${field('Warna aksen', `<input class="input" type="color" name="color" value="${/^#[0-9a-f]{6}$/i.test(t.color || '') ? t.color : '#0e7a4f'}">`)}
       ${field('Logo (PNG/JPG, maks. lebar 600px)', `<div class="img-pick"><img data-logo-prev ${safeImg(t.logo) ? `src="${t.logo}"` : 'hidden'}><input type="file" accept="image/*" data-img="logo"><button class="btn sm ghost" type="button" data-img-clear="logo">Hapus</button></div>`)}
       ${field('Tanda tangan / stempel (PNG transparan)', `<div class="img-pick"><img data-signature-prev ${safeImg(t.signature) ? `src="${t.signature}"` : 'hidden'}><input type="file" accept="image/*" data-img="signature"><button class="btn sm ghost" type="button" data-img-clear="signature">Hapus</button></div>`)}
@@ -341,7 +342,7 @@ function pageDocSettings() {
 function bindDocSettings() {
   const f = $('[data-docset]'); if (!f) return;
   const imgs = { logo: safeImg(DB.company.invoiceTemplate?.logo), signature: safeImg(DB.company.invoiceTemplate?.signature) };
-  const cur = () => { const d = formData(f); return Object.assign({}, DB.company.invoiceTemplate || {}, { layout: d.layout, color: d.color, signerName: d.signerName.trim(), signerTitle: d.signerTitle.trim(), footer: d.footer.trim(), logo: imgs.logo, signature: imgs.signature }); };
+  const cur = () => { const d = formData(f); return Object.assign({}, DB.company.invoiceTemplate || {}, { layout: d.layout, lang: ['en', 'both'].includes(d.lang) ? d.lang : 'id', color: d.color, signerName: d.signerName.trim(), signerTitle: d.signerTitle.trim(), footer: d.footer.trim(), logo: imgs.logo, signature: imgs.signature }); };
   const sample = DB.invoices.slice().sort((a, b) => b.date.localeCompare(a.date))[0] || { number: 'INV-0001', date: todayISO(), dueDate: addDays(todayISO(), 14), customerId: DB.customers[0]?.id, taxRate: DB.company.taxRate, lines: [{ desc: 'Contoh produk', qty: 2, rate: 150000, taxable: true }], note: DB.company.invoiceNote };
   const preview = () => { const save = DB.company; DB.company = Object.assign({}, save, { invoiceTemplate: cur() }); try { $('[data-docprev]').innerHTML = printDocHTML('invoice', sample); } finally { DB.company = save; } };
   f.addEventListener('input', preview); f.addEventListener('change', async e => {

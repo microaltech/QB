@@ -59,6 +59,7 @@ async function loadRemote() {
   const probe = { accounts: DB.accounts.slice() };
   const added = ensureSysAccounts(probe);
   if (added.length && can('write')) { try { await commitBatch(added.map(a => ({ coll: 'accounts', data: a })), 'Menambahkan akun sistem baru'); } catch (_) { /* pengguna lain mungkin sudah menambahkan */ } }
+  offlineSaveSoon();
 }
 function applyCompany(c) {
   API.company = c;
@@ -69,6 +70,7 @@ async function syncNow() {
   if (!isRemote() || API.syncing || !API.user) return;
   API.syncing = true;
   try {
+    if (OFFLINE.box.length && !(await offlineFlush())) return;
     let more = true, changed = false;
     while (more) {
       const s = await apiFetch('GET', '/sync?since=' + API.rev);
@@ -84,8 +86,10 @@ async function syncNow() {
       more = s.changes.length >= 5000;
       API.rev = more ? s.changes[s.changes.length - 1].rev : s.company.rev;
     }
+    if (API.offline) setOffline(false);
     if (changed) { _ledger = null; refresh(); }
   } catch (e) {
+    if (e.status === 0) setOffline(true);
     if (e.status === 401) showAuth('Sesi Anda berakhir. Silakan masuk lagi.');
   } finally { API.syncing = false; }
 }
@@ -101,23 +105,24 @@ function upsertLocal(coll, rec) {
   const i = arr.findIndex(x => x.id === rec.id);
   if (i >= 0) arr[i] = rec; else arr.push(rec);
   if (coll === 'accounts') arr.sort((x, y) => String(x.code).localeCompare(String(y.code)));
-  _ledger = null;
+  _ledger = null; offlineSaveSoon();
 }
 function removeLocal(coll, id) {
   const i = DB[coll].findIndex(x => x.id === id);
   if (i >= 0) DB[coll].splice(i, 1);
-  _ledger = null;
+  _ledger = null; offlineSaveSoon();
 }
 /* Simpan satu catatan; mengembalikan catatan final (nomor bisa disesuaikan server) */
 async function putRecord(coll, rec) {
   if (isRemote()) {
+    if (API.offline) { API.override = null; return offlineQueue([{ coll, data: rec }])[0]; }
     try {
       const r = await apiFetch('PUT', `/records/${coll}/${encodeURIComponent(rec.id)}`, { data: rec, baseRev: API.revs.get(recKey(coll, rec.id)) || 0 });
       upsertLocal(coll, r.record);
       API.revs.set(recKey(coll, rec.id), r.rev);
       if (r.renumberedFrom) toast(`Nomor ${r.renumberedFrom} sudah dipakai; disimpan sebagai ${r.record.number}`);
       return r.record;
-    } catch (e) { await onWriteError(e, coll, rec.id); throw e; }
+    } catch (e) { if (e.status === 0) return offlineQueue([{ coll, data: rec }])[0]; await onWriteError(e, coll, rec.id); throw e; }
     finally { API.override = null; }
   }
   API.override = null;
@@ -126,11 +131,12 @@ async function putRecord(coll, rec) {
 }
 async function delRecord(coll, id) {
   if (isRemote()) {
+    if (API.offline) { API.override = null; offlineQueue([{ coll, id, delete: true }]); return; }
     try {
       await apiFetch('DELETE', `/records/${coll}/${encodeURIComponent(id)}?baseRev=${API.revs.get(recKey(coll, id)) || 0}`);
       removeLocal(coll, id); API.revs.delete(recKey(coll, id));
       return;
-    } catch (e) { await onWriteError(e, coll, id); throw e; }
+    } catch (e) { if (e.status === 0) { offlineQueue([{ coll, id, delete: true }]); return; } await onWriteError(e, coll, id); throw e; }
     finally { API.override = null; }
   }
   API.override = null;
@@ -142,11 +148,12 @@ async function delRecord(coll, id) {
 async function commitBatch(ops, summary) {
   if (!ops.length) return [];
   if (isRemote()) {
+    if (API.offline) { API.override = null; return offlineQueue(ops, summary); }
     const payload = ops.map(o => o.delete ? { coll: o.coll, id: o.id, delete: true, baseRev: API.revs.get(recKey(o.coll, o.id)) || 0 }
       : { coll: o.coll, data: o.data, baseRev: API.revs.get(recKey(o.coll, o.data.id)) || 0 });
     let r;
     try { r = await apiFetch('POST', '/records/bulk', { ops: payload, summary }); }
-    catch (e) { if (e.data?.coll) await onWriteError(e, e.data.coll, e.data.id); else if (e.status === 401) showAuth('Sesi Anda berakhir. Silakan masuk lagi.'); throw e; }
+    catch (e) { if (e.status === 0) { API.override = null; return offlineQueue(ops, summary); } if (e.data?.coll) await onWriteError(e, e.data.coll, e.data.id); else if (e.status === 401) showAuth('Sesi Anda berakhir. Silakan masuk lagi.'); throw e; }
     finally { API.override = null; }
     return r.results.map(res => {
       if (res.deleted || res.ok) { removeLocal(res.coll, res.id); API.revs.delete(recKey(res.coll, res.id)); return null; }
@@ -238,6 +245,7 @@ function showAuth(msg = '', mode = 'login') {
       const r = await apiFetch('POST', isReg ? '/auth/register' : '/auth/login', d);
       API.user = r.user;
       await loadRemote();
+      offlineLoadBox(); if (OFFLINE.box.length) offlineFlush();
       if (isReg && d.demo) {
         const demo = buildDemoData();
         demo.company.name = d.companyName.trim(); demo.company.legalName = d.companyName.trim(); demo.company.email = d.email;
@@ -265,6 +273,8 @@ function enterApp() {
   API.recurTimer = setInterval(() => runRecurring(), 15 * 60 * 1000);
 }
 async function logout() {
+  if (OFFLINE.box.length && !await confirmDialog(`${OFFLINE.box.length} perubahan offline belum terkirim ke server dan akan hilang bila Anda keluar. Tetap keluar?`, { okText: 'Keluar', danger: true })) return;
+  await offlineClear(); setOffline(false);
   try { await apiFetch('POST', '/auth/logout', {}); } catch (_) { /* abaikan */ }
   DB = emptyDB(); _ledger = null; API.revs = new Map();
   showAuth('Anda telah keluar.');
