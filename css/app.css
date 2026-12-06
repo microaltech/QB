@@ -604,3 +604,13 @@ html[lang=id] .lang-switch [data-set-lang=id], html[lang=en] .lang-switch [data-
 .os-text { white-space: pre-wrap; font-family: inherit; background: var(--bg); padding: 12px; border-radius: var(--radius); }
 .cr-g4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 @media (max-width: 860px) { .cr-g4 { grid-template-columns: 1fr 1fr; } }
+
+/* Tutup buku */
+.close-list { list-style: none; margin: 0; padding: 0; }
+.close-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border-soft); }
+.close-item:first-child { border-top: 0; }
+.close-item .ci-mark { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px; background: var(--bg); color: var(--muted); flex: none; }
+.close-item.ok .ci-mark { background: var(--pos); color: #fff; }
+.close-item.ok b { color: var(--muted); font-weight: 500; }
+.dash-cfg li input.input { min-width: 0; }
+.close-item .grow { flex: 1; min-width: 0; }
