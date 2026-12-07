@@ -12,6 +12,7 @@ const NAV = [
   ['inventory', '#/stock', 'Persediaan', 'box'],
   ['payroll', '#/payroll', 'Karyawan &amp; Gaji', 'people'],
   ['pos', '#/pos', 'Kasir', 'sales'],
+  ['industry', '#/industry', 'Usaha khusus', 'spark'],
   ['banking', '#/banking', 'Perbankan', 'bank'],
   ['accounting', '#/accounts', 'Akuntansi', 'book'],
   ['reports', '#/reports', 'Laporan', 'chart'],
@@ -123,6 +124,10 @@ route('/privacy', p => pageMyPrivacy(p), 'settings');
 route('/cloud-backup', p => pageCloudBackup(p), 'settings');
 route('/rentals', p => pageRentals(p), 'sales');
 route('/rolling-forecast', p => pageForecast(p), 'accounting');
+route('/industry', () => pageIndustry(), 'industry');
+route('/coop', p => pageCoop(p), 'industry');
+route('/property', p => pageProperty(p), 'industry');
+route('/donors', p => pageDonors(p), 'industry');
 route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 
