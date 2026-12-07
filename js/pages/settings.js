@@ -7,7 +7,7 @@ function settingsTabs(active) {
   if (can('admin')) t.push(['#/dedupe', 'Data ganda']);
   if (isRemote()) {
     if (can('admin')) t.push(['#/email-settings', 'Email'], ['#/owner-summary', 'Ringkasan bulanan'], ['#/integrations', 'Integrasi &amp; pembayaran'], ['#/users', 'Pengguna &amp; peran'], ['#/group', 'Grup &amp; konsolidasi'], ['#/audit', 'Riwayat aktivitas']);
-    if (can('admin')) t.push(['#/data-feeds', 'Feed data'], ['#/snap', 'Bank SNAP BI'], ['#/sso', 'SSO &amp; SCIM']);
+    if (can('admin')) t.push(['#/data-feeds', 'Feed data'], ['#/snap', 'Bank SNAP BI'], ['#/sso', 'SSO &amp; SCIM'], ['#/sod', 'Pemisahan tugas']);
     t.push(['#/developer', 'Developer API']);
     t.push(['#/profile', 'Profil saya'], ['#/security', 'Keamanan &amp; perangkat'], ['#/accountant', 'Portal akuntan']);
   }
