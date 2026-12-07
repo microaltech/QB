@@ -6,7 +6,8 @@ function settingsTabs(active) {
   const t = [['#/settings', 'Perusahaan'], ['#/doc-settings', 'Tampilan dokumen'], ['#/import', 'Impor data'], ['#/migrate', 'Migrasi'], ['#/backups', 'Cadangan']];
   if (isRemote()) {
     if (can('admin')) t.push(['#/email-settings', 'Email'], ['#/owner-summary', 'Ringkasan bulanan'], ['#/integrations', 'Integrasi &amp; pembayaran'], ['#/users', 'Pengguna &amp; peran'], ['#/group', 'Grup &amp; konsolidasi'], ['#/audit', 'Riwayat aktivitas']);
-    if (can('admin')) t.push(['#/data-feeds', 'Feed data']);
+    if (can('admin')) t.push(['#/data-feeds', 'Feed data'], ['#/snap', 'Bank SNAP BI'], ['#/sso', 'SSO &amp; SCIM']);
+    t.push(['#/developer', 'Developer API']);
     t.push(['#/profile', 'Profil saya'], ['#/security', 'Keamanan &amp; perangkat'], ['#/accountant', 'Portal akuntan']);
   }
   return tabs(t, active);

@@ -181,6 +181,7 @@ function authExtras(el) {
   const f = $('form[data-auth]', el); if (!f || f.companyName) return;
   f.insertAdjacentHTML('afterend', '<div data-google-box hidden><div class="auth-or"><span>atau</span></div><a class="btn block" href="/auth/google">' + googleIcon() + ' Masuk dengan Google</a></div>');
   apiFetch('GET', '/auth/providers').then(p => { if (p.google) $('[data-google-box]', el).hidden = false; }).catch(() => {});
+  if (typeof ssoLoginBox === 'function') ssoLoginBox(el);
   if (ticket) {
     f.innerHTML = `<p>Akun Google terverifikasi. Masukkan kode verifikasi dua langkah untuk melanjutkan.</p>${field('Kode verifikasi atau kode cadangan', '<input class="input" name="totp" autocomplete="one-time-code" inputmode="numeric" required>')}<div class="auth-err neg" data-err></div><button class="btn primary block" type="button" data-gtotp>Lanjutkan</button>`;
     $('[data-gtotp]', f).onclick = async () => {

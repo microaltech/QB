@@ -1,0 +1,17 @@
+<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ID="_resp1" Version="2.0" IssueInstant="2026-12-07T08:00:00Z" Destination="http://sp.test/sso/CID/saml/acs" InResponseTo="_req123">
+  <saml:Issuer>https://idp.test.local/meta</saml:Issuer>
+  <samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>
+  <saml:Assertion xmlns:unused="urn:x-unused" ID="_as1" Version="2.0" IssueInstant="2026-12-07T08:00:00Z">
+    <saml:Issuer>https://idp.test.local/meta</saml:Issuer>
+    <ds:Signature xmlns:ds="http://www.w3.org/2000/09/xmldsig#"><ds:SignedInfo><ds:CanonicalizationMethod Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"/><ds:SignatureMethod Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha256"/><ds:Reference URI="#_as1"><ds:Transforms><ds:Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><ds:Transform Algorithm="http://www.w3.org/2001/10/xml-exc-c14n#"><ec:InclusiveNamespaces xmlns:ec="http://www.w3.org/2001/10/xml-exc-c14n#" PrefixList="xs xsi"/></ds:Transform></ds:Transforms><ds:DigestMethod Algorithm="http://www.w3.org/2001/04/xmlenc#sha256"/><ds:DigestValue>0GINqAxCUYpEf0r7QYBGHS7JAumSXxqfd5JlsdQmh8o=</ds:DigestValue></ds:Reference></ds:SignedInfo><ds:SignatureValue>ZrihjeC6A8OrlZJdDayT1BvdHO4G6aT4i1iVACUwZTbUd0i3ebsBwkWvPrDodab/JPmXmUXkONoL1J2ezmJz+6wJtd7U6bkcf4h3GX+qYTIvXvdZTXFmektdjyYqeO5MftXxSQIFBkHyW66C2LPmfE9G4/tzn0cD9ZspK3NRXQxRanJXFZILkRX5Li7K8NPrtNK4REvI+bV3jK7ihCKAitlcWca9uLVHQEbaZp/O1GVQhOQKT/WOE4qsPhBvdICI4B0LLmrsqTJvaJTm8hG7GwstqHK04SfR0SBJw7kA4TbqJT+ZKzuekv/fS42hNquZ+p+fvjBDw5c+E27djKNWaQ==</ds:SignatureValue></ds:Signature><saml:Subject>
+      <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">rina@acme.co.id</saml:NameID>
+      <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><saml:SubjectConfirmationData InResponseTo="_req123" NotOnOrAfter="2026-12-07T08:05:00Z" Recipient="http://sp.test/sso/CID/saml/acs"/></saml:SubjectConfirmation>
+    </saml:Subject>
+    <saml:Conditions NotBefore="2026-12-07T07:59:00Z" NotOnOrAfter="2026-12-07T08:05:00Z"><saml:AudienceRestriction><saml:Audience>http://sp.test/sso/CID/saml/metadata</saml:Audience></saml:AudienceRestriction></saml:Conditions>
+    <saml:AuthnStatement AuthnInstant="2026-12-07T08:00:00Z"><saml:AuthnContext><saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password</saml:AuthnContextClassRef></saml:AuthnContext></saml:AuthnStatement>
+    <saml:AttributeStatement>
+      <saml:Attribute Name="email"><saml:AttributeValue xsi:type="xs:string">rina@acme.co.id</saml:AttributeValue></saml:Attribute>
+      <saml:Attribute Name="displayName"><saml:AttributeValue xsi:type="xs:string">Rina &amp; Wati &lt;Keuangan&gt; "Ops"</saml:AttributeValue></saml:Attribute>
+    </saml:AttributeStatement>
+  </saml:Assertion>
+</samlp:Response>

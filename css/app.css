@@ -754,3 +754,9 @@ table.mini .num { text-align: right; }
 .qr-label { display: flex; gap: 10px; align-items: center; border: 1px dashed #c9ced6; border-radius: 6px; padding: 8px; background: #fff; break-inside: avoid; color: #000; }
 .qr-label svg { width: 84px; height: 84px; flex: none; }
 @media print { body.print-qr #main > :not(.qr-labels) { display: none !important; } .qr-labels { grid-template-columns: repeat(3, 1fr); } .qr-label { border-color: #999; } }
+
+/* Batch AC: linimasa pelacakan resi */
+.timeline { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--line, #e5e7eb); }
+.timeline li { position: relative; padding: 6px 0 10px 8px; }
+.timeline li::before { content: ''; position: absolute; left: -25px; top: 10px; width: 10px; height: 10px; border-radius: 50%; background: var(--line, #d1d5db); border: 2px solid var(--bg, #fff); }
+.timeline li:first-child::before { background: var(--brand, #0f766e); }
