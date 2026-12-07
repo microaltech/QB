@@ -13,10 +13,10 @@ function ppnByMonth(year) {
     const s = `${year}-${String(m).padStart(2, '0')}-01`, e = monthEnd(s);
     const P = ledger().filter(p => p.date >= s && p.date <= e);
     const out = sum(P.filter(p => p.acct === TAX && ['invoice', 'salesReceipt', 'creditMemo'].includes(p.type)), p => p.cr - p.dr);
-    const inp = sum(P.filter(p => p.acct === VIN && ['bill', 'expense', 'vendorCredit'].includes(p.type)), p => p.dr - p.cr);
+    const inp = sum(P.filter(p => p.acct === VIN && ['bill', 'expense', 'vendorCredit', 'pib'].includes(p.type)), p => p.dr - p.cr);
     const paid = sum(P.filter(p => p.acct === TAX && !['invoice', 'salesReceipt', 'creditMemo'].includes(p.type)), p => p.dr - p.cr);
     const dppOut = sum([...DB.invoices, ...DB.salesReceipts].filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return ppnTax(d) ? t.dpp * fx(d) : 0; }) - sum(DB.creditMemos.filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return ppnTax(d) ? t.dpp * fx(d) : 0; });
-    const dppIn = sum([...DB.bills, ...DB.expenses].filter(d => d.date >= s && d.date <= e && num(d.taxRate)), d => sum(d.lines.filter(l => l.taxable), lineAmount) * fx(d));
+    const dppIn = sum([...DB.bills, ...DB.expenses].filter(d => d.date >= s && d.date <= e && num(d.taxRate)), d => sum(d.lines.filter(l => l.taxable), lineAmount) * fx(d)) + (typeof pibCalc === 'function' ? sum(DB.customsDocs.filter(d => d.kind === 'pib' && d.paidDate >= s && d.paidDate <= e), d => pibCalc(d).ppn ? pibCalc(d).nilai : 0) : 0);
     rows.push({ label: MONTHS_LONG[m - 1] + ' ' + year, s, e, dppOut, out, dppIn, inp, net: round2(out - inp), paid });
   }
   return rows;

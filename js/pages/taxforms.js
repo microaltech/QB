@@ -122,9 +122,9 @@ function spt1771View(params, head) {
     <div class="card"><h3>Induk 1771</h3><p class="muted small">${esc(DB.company.legalName || DB.company.name || '')} · NPWP ${esc(DB.company.npwp || '—')} · Tahun pajak ${year}</p><table class="rpt">
       <tr class="k-section"><td colspan="3">A. Penghasilan Kena Pajak</td></tr>${r('1', 'Penghasilan neto fiskal (Lampiran I)', F.fiscal)}${r('2', 'Kompensasi kerugian', F.loss)}${r('3', 'Penghasilan Kena Pajak', F.pkp, 'k-total')}
       <tr class="k-section"><td colspan="3">B. PPh terutang</td></tr>${r('4', `PPh terutang <div class="muted small">${esc(F.method)}</div>`, F.tax, 'k-total')}
-      <tr class="k-section"><td colspan="3">C. Kredit pajak</td></tr>${r('5a', 'PPh 22', num(F.man.pph22))}${r('5b', 'PPh 23 dipotong pihak lain (Lampiran III)', F.pph23)}${r('6', 'PPh 25 dibayar sendiri', num(F.man.pph25))}${r('7', 'Jumlah kredit pajak', F.credits, 'k-sub')}
+      <tr class="k-section"><td colspan="3">C. Kredit pajak</td></tr>${r('5a', 'PPh 22', F.pph22)}${r('5b', 'PPh 23 dipotong pihak lain (Lampiran III)', F.pph23)}${r('6', 'PPh 25 dibayar sendiri', num(F.man.pph25))}${r('7', 'Jumlah kredit pajak', F.credits, 'k-sub')}
       <tr class="k-section"><td colspan="3">D. PPh kurang / lebih bayar</td></tr>${r('8', F.due >= 0 ? 'PPh Pasal 29 kurang bayar' : 'PPh Pasal 28A lebih bayar', Math.abs(F.due), 'k-grand')}
-      <tr class="k-section"><td colspan="3">E. Angsuran PPh 25 tahun berikutnya</td></tr>${r('9', 'Per bulan', F.man.method === 'pp55' ? 0 : Math.max(0, Math.floor((F.tax - F.pph23 - num(F.man.pph22)) / 12)))}
+      <tr class="k-section"><td colspan="3">E. Angsuran PPh 25 tahun berikutnya</td></tr>${r('9', 'Per bulan', F.man.method === 'pp55' ? 0 : Math.max(0, Math.floor((F.tax - F.pph23 - F.pph22) / 12)))}
       ${X.l4 ? `<tr class="k-section"><td colspan="3">Lampiran IV — PPh final PP 55/2022</td></tr>${r('', 'Peredaran bruto', X.l4.gross)}${r('', 'PPh final 0,5%', X.l4.tax)}` : ''}
     </table></div>
     <div class="card"><h3>Lampiran I — Penghitungan penghasilan neto fiskal</h3><table class="rpt">
