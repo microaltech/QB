@@ -769,3 +769,27 @@ table.mini .num { text-align: right; }
 .esg-bars i { display: block; width: 100%; max-width: 28px; background: var(--brand, #0f766e); border-radius: 4px 4px 0 0; }
 .esg-bars span { font-size: 11px; color: var(--muted, #6b7280); }
 .ag-bar { height: 8px; min-width: 90px; background: var(--border-soft); border-radius: 4px; overflow: hidden; } .ag-bar i { display: block; height: 100%; border-radius: 4px; }
+
+/* Batch AH: restoran */
+.table-map { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; margin-bottom: 16px; }
+.table-map .tbl { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; padding: 12px; min-height: 92px; border: 1px solid var(--border); border-radius: 12px; background: #fff; cursor: pointer; font: inherit; text-align: left; }
+.table-map .tbl span { font-size: 12px; color: var(--muted, #667); }
+.table-map .tbl em { font-style: normal; font-weight: 700; margin-top: auto; }
+.table-map .tbl i { font-style: normal; font-size: 11px; color: var(--warn); }
+.table-map .tbl.free em { color: var(--muted, #889); font-weight: 400; }
+.table-map .tbl.busy { border-color: var(--brand); background: var(--brand-soft); }
+.table-map .tbl.pend { box-shadow: inset 0 0 0 2px var(--warn); }
+.table-map .tbl:hover { box-shadow: 0 0 0 2px var(--brand-soft); }
+.kds-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.kds-card { padding: 12px; margin: 0; }
+.kds-card.late { border-color: var(--neg); box-shadow: inset 4px 0 0 var(--neg); }
+.kds-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; font-size: 16px; }
+.kds-l { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border-soft, #eee); }
+.kds-l.ready span { color: var(--pos); }
+.resto-order { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 18px; }
+.resto-order .pos-grid { max-height: 52vh; }
+.resto-order [data-ro-sum] { margin-top: 10px; }
+.row-between { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; }
+tr.strike td { text-decoration: line-through; }
+.warn-card { border-left: 4px solid var(--warn); }
+@media (max-width: 800px) { .resto-order { grid-template-columns: 1fr; } }
