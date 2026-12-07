@@ -736,3 +736,15 @@ table.mini .num { text-align: right; }
 .fc-in { width: 92px; border: 1px solid transparent; background: transparent; text-align: right; font: inherit; padding: 2px 4px; border-radius: 4px; }
 .fc-in:hover, .fc-in:focus { border-color: var(--border); background: #fff; outline: none; }
 .kpi small { display: block; font-size: 11px; color: var(--muted); }
+
+/* ---- Batch Z: usaha khusus ---- */
+.ind-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; margin-bottom: 16px; }
+.ind-card { display: flex; flex-direction: column; gap: 6px; }
+.ind-card h3 { margin: 0; }
+.ind-card.on { border-left: 3px solid var(--brand); }
+.ind-card .actions { margin-top: auto; }
+.don-bars { display: flex; align-items: flex-end; gap: 8px; height: 160px; padding-top: 8px; }
+.don-bar { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
+.don-bar div { width: 100%; max-width: 36px; background: var(--brand); border-radius: 4px 4px 0 0; min-height: 1px; }
+.don-bar span { font-size: 11px; color: var(--muted); }
+.don-rcpt table.mini td { border-bottom: 1px dotted var(--border); padding: 6px 4px; }
