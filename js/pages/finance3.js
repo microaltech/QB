@@ -161,6 +161,7 @@ function taxDeadlines(from, to) {
     if (co.pkp !== false && (num(co.taxRate) > 0 || co.pkp)) { add('ppn', 'setor', per, dayOfNext(per, 'end')); add('ppn', 'lapor', per, dayOfNext(per, 'end')); }
     if (hasEmp) add('bpjs', 'setor', per, dayOfNext(per, 10));
     if (co.umkm && co.umkm.enabled && TAX_KINDS.pph_umkm) add('pph_umkm', 'setor', per, dayOfNext(per, 15));
+    if (co.pbjt && co.pbjt.enabled && TAX_KINDS.pbjt && per >= (co.pbjt.since || '')) { add('pbjt', 'setor', per, dayOfNext(per, num(co.pbjt.dueDay) || 15)); add('pbjt', 'lapor', per, dayOfNext(per, num(co.pbjt.dueDay) || 15)); }
   }
   for (let y = +from.slice(0, 4) - 1; y <= +to.slice(0, 4); y++) {
     add('spt_badan', 'lapor', String(y), `${y + 1}-04-30`);

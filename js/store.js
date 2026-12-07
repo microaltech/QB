@@ -196,6 +196,10 @@ function salesTotals(doc) {
   subtotal = round2(subtotal);
   return { subtotal, discount, tax, total: round2(subtotal - discount + tax), dpp: round2(subtotal - discount) };
 }
+/* PBJT (pajak daerah restoran/hotel/parkir/hiburan) memakai taxRate dokumen tetapi bukan PPN */
+const ppnTax = d => d.taxKind === 'pbjt' ? 0 : salesTotals(d).tax;
+const taxLabel = d => d.taxKind === 'pbjt' ? 'PBJT' : (DB.company.taxName || 'PPN');
+const posTax = () => DB.company.pbjt?.enabled && DB.company.pbjt.pos ? { rate: num(DB.company.pbjt.rate) || 10, name: 'PBJT', kind: 'pbjt' } : { rate: num(DB.company.taxRate), name: DB.company.taxName || 'PPN', kind: '' };
 const lineAmount = l => round2(num(l.qty ?? 1) * num(l.rate ?? l.amount));
 /* Pembelian: subtotal + PPN Masukan − PPh yang dipotong = jumlah yang dibayar/terutang */
 function purchaseTotals(doc) {
@@ -348,7 +352,7 @@ function ledger() {
       }
     }
     add(doc.date, DISC, sign * t.discount * r, 0, { ...src, memo: 'Diskon' });
-    add(doc.date, TAX, 0, sign * t.tax * r, { ...src, memo: DB.company.taxName || 'Pajak' });
+    add(doc.date, doc.taxKind === 'pbjt' ? (S('pbjt') || TAX) : TAX, 0, sign * t.tax * r, { ...src, memo: doc.taxKind === 'pbjt' ? 'PBJT' : DB.company.taxName || 'Pajak' });
   };
   /* sign = 1: tagihan/pengeluaran; -1: kredit pemasok */
   const purchasePost = (doc, type, creditAcct, name, sign = 1) => {

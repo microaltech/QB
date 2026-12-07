@@ -294,7 +294,7 @@ function openSalesForm(type, id, preset = {}) {
       <div class="totals">
         <div><span>Subtotal</span><b data-t="subtotal"></b></div>
         <div><span>Diskon <input class="input xs num" type="number" step="any" min="0" max="100" name="discountPct" value="${num(doc.discountPct)}"> %</span><b data-t="discount"></b></div>
-        <div><span>${esc(DB.company.taxName || 'Pajak')} <input class="input xs num" type="number" step="any" min="0" name="taxRate" value="${num(doc.taxRate)}"> %</span><b data-t="tax"></b></div>
+        <div><span>${DB.company.pbjt?.enabled ? `<select class="input xs" name="taxKind" data-taxkind><option value="">${esc(DB.company.taxName || 'PPN')}</option><option value="pbjt" ${doc.taxKind === 'pbjt' ? 'selected' : ''}>PBJT</option></select>` : esc(DB.company.taxName || 'Pajak')} <input class="input xs num" type="number" step="any" min="0" name="taxRate" value="${num(doc.taxRate)}"> %</span><b data-t="tax"></b></div>
         <div class="grand"><span>Total</span><b data-t="total"></b></div>
         <div class="muted small" data-t="home"></div>
         ${isInv && paid ? `<div><span>Sudah dibayar/dikreditkan</span><b data-t="paid"></b></div><div class="grand"><span>Saldo terutang</span><b data-t="balance"></b></div>` : ''}
@@ -352,6 +352,7 @@ function openSalesForm(type, id, preset = {}) {
     recalc();
   };
   f.addEventListener('input', e => {
+    if (e.target.name === 'taxKind') f.taxRate.value = e.target.value === 'pbjt' ? (num(DB.company.pbjt?.rate) || 10) : num(DB.company.taxRate);
     /* Harga bertingkat: jumlah berubah → harga otomatis disesuaikan (kecuali harga diubah manual) */
     const tr = e.target.name === 'qty' && e.target.closest('tr[data-line]');
     if (tr && tr.dataset.autoRate != null && typeof priceFor === 'function') {
@@ -403,6 +404,7 @@ function openSalesForm(type, id, preset = {}) {
       number: d.number.trim(), date: d.date, customerId: d.customerId, email: d.email, billAddr: d.billAddr,
       taxRate: num(d.taxRate), discountPct: num(d.discountPct), note: d.note, memo: d.memo, lines, attachments: getAtt()
     });
+    if (d.taxKind === 'pbjt') out.taxKind = 'pbjt'; else delete out.taxKind;
     if (!src && preset._doc) { delete out.id; delete out.dueDate; delete out.expiryDate; }
     if (isNew && doc.estimateId) out.estimateId = doc.estimateId;
     if (isNew && doc.soId) out.soId = doc.soId;
@@ -1028,7 +1030,7 @@ function printDocHTML(type, d) {
     linesHTML = d.lines.map((l, i) => `<tr><td>${i + 1}</td><td><b>${esc(getItem(l.itemId)?.name || '')}</b><div>${esc(l.desc)}</div></td><td class="num">${_nf.format(l.qty)}${l.uom ? ' ' + esc(l.uom) : ''}</td><td class="num">${M(l.rate)}</td><td class="num">${M(l.qty * l.rate)}</td></tr>`).join('');
     totalsHTML = `<tr><td>${dl('Subtotal')}</td><td class="num">${M(t.subtotal)}</td></tr>
       ${t.discount ? `<tr><td>${dl('Diskon')} (${num(d.discountPct)}%)</td><td class="num">-${M(t.discount)}</td></tr>` : ''}
-      <tr><td>${esc(co.taxName)} (${num(d.taxRate)}%)</td><td class="num">${M(t.tax)}</td></tr>
+      <tr><td>${esc(d.taxKind === 'pbjt' ? 'PBJT' : co.taxName)} (${num(d.taxRate)}%)</td><td class="num">${M(t.tax)}</td></tr>
       <tr class="g"><td>${dl('Total')}</td><td class="num">${M(t.total)}</td></tr>
       ${type === 'invoice' ? `<tr><td>${dl('Dibayar')}</td><td class="num">${M(paid)}</td></tr><tr class="g"><td>${dl('Saldo terutang')}</td><td class="num">${M(t.total - paid)}</td></tr>` : ''}
       ${type === 'creditMemo' ? `<tr><td>${dl('Diterapkan')}</td><td class="num">${M(paid)}</td></tr><tr class="g"><td>${dl('Sisa kredit')}</td><td class="num">${M(t.total - paid)}</td></tr>` : ''}

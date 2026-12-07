@@ -244,7 +244,7 @@ function posLines() {
   return lines;
 }
 function posTotals() {
-  return salesTotals({ lines: posLines(), discountPct: 0, taxRate: DB.company.taxRate });
+  return salesTotals({ lines: posLines(), discountPct: 0, taxRate: posTax().rate });
 }
 function drawPOSCart() {
   const s = posState(), box = $('[data-poscart]'); if (!box) return;
@@ -252,7 +252,7 @@ function drawPOSCart() {
   const t = posTotals();
   const change = num(s.paid) - t.total;
   box.innerHTML = `${s.cart.length ? `<table class="table pos-lines">${s.cart.map((c, i) => `<tr><td><b>${esc(c.name)}</b><div class="muted small">${money(c.rate)}${c.note ? ` · <span class="pos">${esc(c.note)}</span>` : ''}</div></td><td><div class="qty"><button class="icon-btn" data-pos-dec="${i}">−</button><input class="input num xs" data-pos-qty="${i}" value="${c.qty}"><button class="icon-btn" data-pos-inc="${i}">+</button></div></td><td class="num">${money(c.qty * c.rate, false)}</td></tr>`).join('')}</table>` : '<div class="empty">Pilih produk di sebelah kiri.</div>'}
-    <div class="totals"><div><span>Subtotal</span><b>${money(t.subtotal)}</b></div><div><span>${esc(DB.company.taxName || 'PPN')} ${num(DB.company.taxRate)}%</span><b>${money(t.tax)}</b></div><div class="grand"><span>Total</span><b>${money(t.total)}</b></div></div>
+    <div class="totals"><div><span>Subtotal</span><b>${money(t.subtotal)}</b></div><div><span>${esc(posTax().name)} ${posTax().rate}%</span><b>${money(t.tax)}</b></div><div class="grand"><span>Total</span><b>${money(t.total)}</b></div></div>
     <div class="grid g2">
       ${field('Pelanggan', `<select class="input" data-pos-f="customerId">${options(activeOnly(DB.customers, s.customerId), s.customerId, { blank: 'Pelanggan umum' })}</select>`)}
       ${field('Metode', `<select class="input" data-pos-f="method">${['Tunai', 'QRIS', 'Kartu debit', 'Kartu kredit', 'Transfer bank', 'E-wallet'].map(x => `<option ${x === s.method ? 'selected' : ''}>${x}</option>`).join('')}</select>`)}
@@ -311,7 +311,7 @@ async function posCheckout() {
     if (!walk) { walk = { id: uid(), name: 'Pelanggan Umum (Kasir)', posDefault: true, terms: 0, active: true }; ops.push({ coll: 'customers', data: walk }); }
     cust = walk.id;
   }
-  const doc = { id: uid(), created: new Date().toISOString(), number: nextNumber('salesReceipt'), date: todayISO(), customerId: cust, method: s.method, depositAcct: s.depositAcct, taxRate: DB.company.taxRate, discountPct: 0, posSale: true, memo: 'Penjualan kasir', note: '', lines: posLines(), paidCash: num(s.paid) || round2(t.total), warehouseId: defaultWh() };
+  const doc = { id: uid(), created: new Date().toISOString(), number: nextNumber('salesReceipt'), date: todayISO(), customerId: cust, method: s.method, depositAcct: s.depositAcct, taxRate: posTax().rate, ...(posTax().kind ? { taxKind: posTax().kind } : {}), discountPct: 0, posSale: true, memo: 'Penjualan kasir', note: '', lines: posLines(), paidCash: num(s.paid) || round2(t.total), warehouseId: defaultWh() };
   if (typeof posDecorateSale === 'function') posDecorateSale(doc, s);
   ops.push({ coll: 'salesReceipts', data: doc });
   try { await commitBatch(ops, 'Penjualan kasir ' + doc.number); bumpNumber('salesReceipt', doc.number); } catch (e) { toast(errMsg(e), 'err'); return; }
@@ -326,7 +326,7 @@ function printReceipt(d) {
   const html = `<div class="receipt58"><div class="c"><b>${esc(co.name)}</b><br>${esc(co.address || '').replace(/\n/g, '<br>')}${co.phone ? '<br>' + esc(co.phone) : ''}</div><hr>
     <div>${esc(d.number)}<span class="r">${fmtDate(d.date)} ${new Date().toTimeString().slice(0, 5)}</span></div>${API.user ? `<div>Kasir: ${esc(API.user.name)}</div>` : ''}<hr>
     ${d.lines.map(l => `<div>${esc(l.desc)}</div><div>&nbsp;${_nf.format(l.qty)} x ${_nf.format(l.rate)}<span class="r">${_nf.format(l.qty * l.rate)}</span></div>`).join('')}<hr>
-    <div>Subtotal<span class="r">${_nf.format(t.subtotal)}</span></div><div>${esc(co.taxName || 'PPN')} ${num(d.taxRate)}%<span class="r">${_nf.format(t.tax)}</span></div>
+    <div>Subtotal<span class="r">${_nf.format(t.subtotal)}</span></div><div>${esc(d.taxKind === 'pbjt' ? 'PBJT' : co.taxName || 'PPN')} ${num(d.taxRate)}%<span class="r">${_nf.format(t.tax)}</span></div>
     <div><b>TOTAL</b><span class="r"><b>${_nf.format(t.total)}</b></span></div><div>${esc(d.method)}<span class="r">${_nf.format(d.paidCash || t.total)}</span></div>
     ${num(d.paidCash) > t.total ? `<div>Kembali<span class="r">${_nf.format(d.paidCash - t.total)}</span></div>` : ''}${typeof posReceiptExtra === 'function' ? posReceiptExtra(d) : ''}<hr><div class="c">Terima kasih</div></div>`;
   const m = openModal({ title: 'Struk ' + esc(d.number), size: 'sm', body: html, cls: 'printable print-receipt', footer: `<button class="btn" data-close>Tutup</button><button class="btn primary" data-print>${icon('print', 16)} Cetak struk</button>` });

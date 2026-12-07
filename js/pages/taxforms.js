@@ -21,8 +21,8 @@ function ppnMasaYear(year) {
     const m = i + 1, s = r.s, e = r.e;
     const sales = [...DB.invoices.map(d => ['invoice', d]), ...DB.salesReceipts.map(d => ['salesReceipt', d])].filter(([, d]) => d.date >= s && d.date <= e);
     let dppTaxed = 0, dppFree = 0;
-    for (const [, d] of sales) { const t = salesTotals(d), v = round2(t.dpp * fx(d)); if (t.tax) dppTaxed += v; else dppFree += v; }
-    const retur = sum(DB.creditMemos.filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return t.tax ? t.dpp * fx(d) : 0; });
+    for (const [, d] of sales) { const t = salesTotals(d), v = round2(t.dpp * fx(d)); if (ppnTax(d)) dppTaxed += v; else dppFree += v; }
+    const retur = sum(DB.creditMemos.filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return ppnTax(d) ? t.dpp * fx(d) : 0; });
     const out = round2(r.out), inp = round2(r.inp), compIn = carry;
     const net = round2(out - inp - compIn);
     const res = { m, label: r.label, s, e, dppTaxed: round2(dppTaxed - retur), dppFree: round2(dppFree), out, inp, compIn, net, pay: Math.max(0, net), lb: Math.max(0, -net), paid: r.paid,
@@ -33,7 +33,7 @@ function ppnMasaYear(year) {
 }
 function ppnMasaLamp(s, e) {
   const a2 = fakturPajakRows(s, e).map(r => ({ npwp: r.c.npwp || '', name: r.c.company || r.c.name || '', fp: r.i.fpNumber || '', date: r.i.date, num: r.i.number, dpp: r.dpp, ppn: r.ppn, id: r.i.id, type: 'invoice' }));
-  const extra = (list, type, sign) => list.filter(d => d.date >= s && d.date <= e && salesTotals(d).tax > 0).map(d => { const t = salesTotals(d), c = getCustomer(d.customerId) || {};
+  const extra = (list, type, sign) => list.filter(d => d.date >= s && d.date <= e && ppnTax(d) > 0).map(d => { const t = salesTotals(d), c = getCustomer(d.customerId) || {};
     return { npwp: c.npwp || '', name: c.company || c.name || 'Konsumen akhir', fp: d.fpNumber || '', date: d.date, num: d.number || '', dpp: round2(sign * t.dpp * fx(d)), ppn: round2(sign * t.tax * fx(d)), id: d.id, type }; });
   a2.push(...extra(DB.salesReceipts, 'salesReceipt', 1), ...extra(DB.creditMemos, 'creditMemo', -1));
   a2.sort((a, b) => a.date.localeCompare(b.date));
@@ -86,7 +86,7 @@ function exportPpnMasaCSV(ym) {
    --------------------------------------------------------- */
 function spt1771(year) {
   const F = fiscalCalc(year), from = `${year}-01-01`, to = `${year}-12-31`, m = balancesMap(from, to);
-  const by = t => DB.accounts.filter(a => a.type === t && Math.abs(m[a.id] || 0) > 0.004).map(a => ({ a, v: m[a.id] }));
+  const by = t => DB.accounts.filter(a => a.type === t && !['tax_cur', 'tax_def'].includes(a.sys) && Math.abs(m[a.id] || 0) > 0.004).map(a => ({ a, v: m[a.id] }));
   const inc = by('income'), cogs = by('cogs'), exp = by('expense'), oi = by('oi'), oe = by('oe');
   const S = xs => round2(sum(xs, x => x.v));
   const l1 = { rev: S(inc), cogs: S(cogs), exp: S(exp) }; l1.opNet = round2(l1.rev - l1.cogs - l1.exp); l1.oi = S(oi); l1.oe = S(oe); l1.nonOp = round2(l1.oi - l1.oe); l1.commercial = round2(l1.opNet + l1.nonOp);
