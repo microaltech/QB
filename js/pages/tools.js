@@ -71,8 +71,9 @@ function fiscalCalc(year) {
   else if (gross <= 50000000000) { const fac = Math.floor(pkp * 4800000000 / gross); tax = Math.floor(fac * 0.11 + (pkp - fac) * 0.22); method = 'Pasal 31E — fasilitas 50% atas PKP bagian peredaran Rp4,8 M'; }
   else { tax = Math.floor(pkp * 0.22); method = 'Tarif umum 22%'; }
   const pph23 = sumMovement(sysAcct('pph_prepaid')?.id, from, to);
-  const credits = round2(pph23 + num(man.pph22) + num(man.pph25));
-  return { year, pl, income, gross, auto, manual, pos, neg, fiscal, loss, pkp, tax, method, pph23, credits, due: round2(tax - credits), man };
+  const pph22 = num(man.pph22) || sumMovement(sysAcct('pph22_prepaid')?.id, from, to);
+  const credits = round2(pph23 + pph22 + num(man.pph25));
+  return { year, pl, income, gross, auto, manual, pos, neg, fiscal, loss, pkp, tax, method, pph23, pph22, credits, due: round2(tax - credits), man };
 }
 function incomeTaxExp(from, to) { const ids = ['tax_cur', 'tax_def'].map(k => sysAcct(k)?.id).filter(Boolean); if (!ids.length) return 0; const m = balancesMap(from, to); return round2(sum(ids, id => m[id] || 0)); }
 function sumMovement(acctId, from, to) { return acctId ? round2(sum(ledger().filter(p => p.acct === acctId && p.date >= from && p.date <= to), p => p.dr)) : 0; }

@@ -141,6 +141,7 @@ route('/sso', () => pageSso(), 'settings');
 route('/credit-risk', p => pageCreditRisk(p), 'sales');
 route('/sustainability', p => pageSustainability(p), 'reports');
 route('/dedupe', p => pageDedupe(p), 'settings');
+route('/trade', p => pageTrade(p), 'expenses');
 route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 
