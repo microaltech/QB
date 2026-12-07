@@ -92,6 +92,7 @@ function pageDeliveries(params) {
       { h: 'Pesanan', f: d => d.soId ? `<a href="#" data-open="salesOrder" data-id="${d.soId}">${esc(getTxn('salesOrder', d.soId)?.number || '')}</a>` : '' },
       { h: 'Barang', f: d => (d.lines || []).map(l => `${_nf.format(l.qty)}× ${esc(getItem(l.itemId)?.name || l.desc || '')}`).join(', ') },
       ...(DB.warehouses.length > 1 ? [{ h: 'Gudang', f: d => esc(whName(d.warehouseId)) }] : []),
+      ...(DB.deliveries.some(x => x.ship?.waybill) ? [{ h: 'Kiriman', f: d => d.ship?.waybill ? `<a href="#" data-ship-track="${d.id}">${shipPill(d.ship)}</a>` : '' }] : []),
       { h: 'Status', f: d => d.invoiceId ? `<a href="#" data-open="invoice" data-id="${d.invoiceId}">${statusPill({ key: 'paid', label: 'Faktur ' + (getTxn('invoice', d.invoiceId)?.number || '') })}</a>` : statusPill({ key: 'open', label: 'Belum difakturkan' }) },
       { h: '', cls: 'right', f: d => `<button class="btn sm link" data-print="delivery:${d.id}">Cetak</button>${!d.invoiceId && can('write') ? `<button class="btn sm link" data-dn-invoice="${d.id}">Buat faktur</button>` : ''}` },
     ], list, { empty: 'Belum ada surat jalan. Buat surat jalan dari pesanan penjualan untuk mengirim barang sebagian atau seluruhnya.' });

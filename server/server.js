@@ -18,6 +18,8 @@ const EXTRAS = require('./extras');
 const MORE = require('./more');
 const AUTOMATE = require('./automate');
 const CLOUD = require('./cloud');
+const INTEGR = require('./integr');
+const SSOM = require('./sso');
 
 const ROOT = path.resolve(__dirname, '..');
 const ROLES = ['admin', 'standard', 'viewer'];
@@ -45,7 +47,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   const purgeTimer = setInterval(() => A.purgeExpired(db), 3600000);
   purgeTimer.unref();
   /* Tugas latar per jam: cadangan otomatis harian + pengingat faktur otomatis */
-  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runDunning().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); runTaxReminders().catch(e => console.error(e)); runOwnerSummaries().catch(e => console.error(e)); try { AUT.runDaily().catch(e => console.error(e)); } catch (e) { console.error(e); } try { CLD.runScheduled().catch(e => console.error(e)); } catch (e) { console.error(e); } }, 3600000) : null;
+  const hourly = timers ? setInterval(() => { try { autoSnapshots(); } catch (e) { console.error(e); } runAutoReminders().catch(e => console.error(e)); runDunning().catch(e => console.error(e)); runScheduledReports().catch(e => console.error(e)); runTaxReminders().catch(e => console.error(e)); runOwnerSummaries().catch(e => console.error(e)); try { AUT.runDaily().catch(e => console.error(e)); } catch (e) { console.error(e); } try { CLD.runScheduled().catch(e => console.error(e)); } catch (e) { console.error(e); } try { ITG.runScheduled().catch(e => console.error(e)); } catch (e) { console.error(e); } }, 3600000) : null;
   if (hourly) hourly.unref();
   const bootTimer = timers ? setTimeout(() => { try { autoSnapshots(); } catch (e) { console.error(e); } }, 5000) : null;
   if (bootTimer) bootTimer.unref();
@@ -117,7 +119,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
 
   /* ---------- handler API ---------- */
   const routes = [];
-  const on = (method, pattern, auth, fn) => routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), auth, fn });
+  const on = (method, pattern, auth, fn) => routes.push({ method, pattern, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), auth, fn });
 
   on('GET', '/api/health', false, () => ({ ok: true, app: 'bukukas' }));
 
@@ -148,6 +150,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
     if (!u || !A.verifyPassword(String(body.password || ''), u.pass_hash)) { A.loginFailed(key); throw new HttpError(401, 'Email atau password salah'); }
     if (!u.active) throw new HttpError(403, 'Akun Anda dinonaktifkan. Hubungi admin perusahaan.');
+    if (SSO.passwordBlocked(u)) throw new HttpError(403, 'Perusahaan Anda mewajibkan masuk lewat SSO. Klik "Masuk dengan SSO".', { sso: true });
     if (u.totp_enabled) {
       if (!String(body.totp || '').trim()) throw new HttpError(401, 'Masukkan kode verifikasi dari aplikasi autentikator', { totpRequired: true });
       if (!A.verifyTotp(u.totp_secret, body.totp)) {
@@ -1846,8 +1849,13 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   const MOR = MORE.init({ db, on, tx, A, HttpError, bad, audit, getCompany, kvGet, kvSet, needRole, now, exportData, RV, R, P, settingsOf, getRec, listRecs, writeRecord, fireHooks, EXT, publicUrl, fetch: extFetch || undefined, COLLECTIONS });
   const AUT = AUTOMATE.init({ db, on, needRole, bad, HttpError, now, audit, listRecs, getRec, writeRecord, fireHooks, getCompany, kvGet, kvSet, notify: EXT.notify, sendMail: mail.sendMail, smtpCfg, publicUrl, tx: fn => tx(db, fn), fetch: extFetch || undefined });
   const CLD = CLOUD.init({ db, on, needRole, bad, HttpError, now, audit, kvGet, kvSet, getCompany, exportData, importData, createSnapshot, companyOut, publicUrl, tx: fn => tx(db, fn), fetch: extFetch || undefined, googleClientId, googleClientSecret, COLLECTIONS });
+  const ITG = INTEGR.init({ db, on, needRole, bad, HttpError, now, audit, kvGet, kvSet, listRecs, getRec, writeRecord, fireHooks, routes, publicUrl, A, tx: fn => tx(db, fn), fetch: extFetch || undefined });
+  const SSO = SSOM.init({ db, on, needRole, bad, HttpError, now, audit, kvGet, kvSet, A, EXT, publicUrl, cookieSecure, trustProxy, fetch: extFetch || undefined });
   async function handle(req, res) {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname.startsWith('/sso/') || url.pathname.startsWith('/scim/v2/')) {
+      try { if (await SSO.handleRaw(req, res, url)) return; } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
+    }
     if (url.pathname === '/cloud/gdrive' || url.pathname === '/cloud/gdrive/callback') {
       try { return await CLD.handleRaw(req, res, url); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
     }
