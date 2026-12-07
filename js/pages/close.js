@@ -208,7 +208,7 @@ function closeChecks(month) {
   const unb = DB.timeEntries.filter(t => t.billable !== false && !t.invoiceId && t.date <= me);
   if (unb.length) push('time', 'Jam kerja ditagihkan', false, `${_nf.format(sum(unb, t => num(t.hours)))} jam belum ditagihkan`, '#/time');
   if (num(DB.company.taxRate) > 0) {
-    const noFp = DB.invoices.filter(i => i.date >= s && i.date <= me && salesTotals(i).tax > 0 && !i.fpNumber);
+    const noFp = DB.invoices.filter(i => i.date >= s && i.date <= me && ppnTax(i) > 0 && !i.fpNumber);
     push('nsfp', 'Faktur kena PPN memiliki NSFP', noFp.length === 0, noFp.length ? `${noFp.length} faktur belum bernomor faktur pajak` : '', '#/tax?view=fp');
   }
   const neg = DB.items.filter(i => i.type === 'inventory' && i.active !== false && qtyOnHand(i) < 0);
@@ -293,11 +293,11 @@ function extraTodos() {
 /* ---------- 4a) Nota retur PPN ---------- */
 formExt({
   types: ['creditMemo'],
-  fields: (type, doc) => num(DB.company.taxRate) > 0 ? field('Faktur yang diretur (nota retur PPN)', `<select class="input" name="returnOf"><option value="">— Bukan retur faktur pajak —</option>${DB.invoices.filter(i => salesTotals(i).tax > 0 && (!doc.customerId || i.customerId === doc.customerId)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300).map(i => `<option value="${i.id}" ${i.id === doc.returnOf ? 'selected' : ''}>${esc(i.number)} · ${fmtDate(i.date)}${i.fpNumber ? ' · FP ' + esc(i.fpNumber) : ''}</option>`).join('')}</select>`) : '',
+  fields: (type, doc) => num(DB.company.taxRate) > 0 ? field('Faktur yang diretur (nota retur PPN)', `<select class="input" name="returnOf"><option value="">— Bukan retur faktur pajak —</option>${DB.invoices.filter(i => ppnTax(i) > 0 && (!doc.customerId || i.customerId === doc.customerId)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 300).map(i => `<option value="${i.id}" ${i.id === doc.returnOf ? 'selected' : ''}>${esc(i.number)} · ${fmtDate(i.date)}${i.fpNumber ? ' · FP ' + esc(i.fpNumber) : ''}</option>`).join('')}</select>`) : '',
   read: (type, f, out) => { if (f.returnOf) out.returnOf = f.returnOf.value; return true; },
 });
 function notaReturRows(from, to) {
-  return DB.creditMemos.filter(d => d.date >= from && d.date <= to && salesTotals(d).tax > 0).map(d => {
+  return DB.creditMemos.filter(d => d.date >= from && d.date <= to && ppnTax(d) > 0).map(d => {
     const t = salesTotals(d), inv = d.returnOf ? getTxn('invoice', d.returnOf) : null, c = getCustomer(d.customerId) || {};
     return { d, inv, c, dpp: round2(t.dpp * fx(d)), ppn: round2(t.tax * fx(d)) };
   }).sort((a, b) => a.d.date.localeCompare(b.d.date));

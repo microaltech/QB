@@ -48,7 +48,8 @@ function fiscalCalc(year) {
   const rules = DB.company.fiscalRules || {}, man = (DB.company.fiscalManual || {})[year] || {};
   const accts = DB.accounts.filter(a => ['income', 'oi', 'cogs', 'expense', 'oe'].includes(a.type) && Math.abs(m[a.id] || 0) > 0.004);
   const income = sum(DB.accounts.filter(a => a.type === 'income'), a => m[a.id] || 0);
-  const pl = plSummary(from, to).net;
+  /* laba sebelum pajak: beban pajak kini/tangguhan bukan biaya fiskal */
+  const pl = round2(plSummary(from, to).net + incomeTaxExp(from, to));
   const auto = [];
   for (const a of accts) {
     const r = rules[a.id]; if (!r) continue;
@@ -73,6 +74,7 @@ function fiscalCalc(year) {
   const credits = round2(pph23 + num(man.pph22) + num(man.pph25));
   return { year, pl, income, gross, auto, manual, pos, neg, fiscal, loss, pkp, tax, method, pph23, credits, due: round2(tax - credits), man };
 }
+function incomeTaxExp(from, to) { const ids = ['tax_cur', 'tax_def'].map(k => sysAcct(k)?.id).filter(Boolean); if (!ids.length) return 0; const m = balancesMap(from, to); return round2(sum(ids, id => m[id] || 0)); }
 function sumMovement(acctId, from, to) { return acctId ? round2(sum(ledger().filter(p => p.acct === acctId && p.date >= from && p.date <= to), p => p.dr)) : 0; }
 function fiscalView(params, head) {
   // Bawaan: tahun pajak lalu (untuk SPT); bila belum ada transaksi di tahun itu, tahun berjalan

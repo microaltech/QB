@@ -15,7 +15,7 @@ function ppnByMonth(year) {
     const out = sum(P.filter(p => p.acct === TAX && ['invoice', 'salesReceipt', 'creditMemo'].includes(p.type)), p => p.cr - p.dr);
     const inp = sum(P.filter(p => p.acct === VIN && ['bill', 'expense', 'vendorCredit'].includes(p.type)), p => p.dr - p.cr);
     const paid = sum(P.filter(p => p.acct === TAX && !['invoice', 'salesReceipt', 'creditMemo'].includes(p.type)), p => p.dr - p.cr);
-    const dppOut = sum([...DB.invoices, ...DB.salesReceipts].filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return t.tax ? t.dpp * fx(d) : 0; }) - sum(DB.creditMemos.filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return t.tax ? t.dpp * fx(d) : 0; });
+    const dppOut = sum([...DB.invoices, ...DB.salesReceipts].filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return ppnTax(d) ? t.dpp * fx(d) : 0; }) - sum(DB.creditMemos.filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return ppnTax(d) ? t.dpp * fx(d) : 0; });
     const dppIn = sum([...DB.bills, ...DB.expenses].filter(d => d.date >= s && d.date <= e && num(d.taxRate)), d => sum(d.lines.filter(l => l.taxable), lineAmount) * fx(d));
     rows.push({ label: MONTHS_LONG[m - 1] + ' ' + year, s, e, dppOut, out, dppIn, inp, net: round2(out - inp), paid });
   }
@@ -39,7 +39,7 @@ function pphByMonth(year) {
   return rows;
 }
 function fakturPajakRows(from, to) {
-  return DB.invoices.filter(i => i.date >= from && i.date <= to && salesTotals(i).tax > 0).map(i => {
+  return DB.invoices.filter(i => i.date >= from && i.date <= to && ppnTax(i) > 0).map(i => {
     const t = salesTotals(i), c = getCustomer(i.customerId) || {};
     return { i, c, dpp: round2(t.dpp * fx(i)), ppn: round2(t.tax * fx(i)) };
   }).sort((a, b) => a.i.date.localeCompare(b.i.date) || String(a.i.number).localeCompare(String(b.i.number)));

@@ -188,7 +188,7 @@ function voucherValue(v, subtotal, today = todayISO()) {
 /* Baris penyesuaian di POS (urut: voucher → poin → kartu hadiah) */
 POS_ADJ_LINES.push((s, lines) => {
   const out = [], adj = s.adj || [];
-  const tot = () => salesTotals({ lines: [...lines, ...out], discountPct: 0, taxRate: DB.company.taxRate });
+  const tot = () => salesTotals({ lines: [...lines, ...out], discountPct: 0, taxRate: posTax().rate });
   for (const a of adj.filter(x => x.kind === 'voucher')) {
     const v = findVoucher(a.code), r = voucherValue(v, sum([...lines, ...out].filter(l => !l.vCode), l => lineAmount(l)));
     a.err = r.err || ''; if (r.err || !r.amount) continue;
