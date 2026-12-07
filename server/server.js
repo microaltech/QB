@@ -1203,6 +1203,21 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     return { history: rows.map(r => ({ rev: r.rev, action: r.action, at: r.at, userName: r.user_name, data: r.data ? JSON.parse(r.data) : null })) };
   });
 
+  /* ---------- Pemisahan tugas (SoD): pembuat & pengubah tiap dokumen ---------- */
+  const SOD_COLLS = ['vendors', 'customers', 'employees', 'bills', 'billPayments', 'expenses', 'purchaseOrders', 'goodsReceipts', 'invoices', 'payments', 'creditMemos', 'journals', 'payruns', 'stockAdjustments', 'vendorCredits'];
+  on('GET', '/api/sod/actors', true, ({ user, query }) => {
+    needRole(user, 'admin');
+    const since = /^\d{4}-\d{2}-\d{2}$/.test(query.since || '') ? query.since : '0000-00-00';
+    const rows = db.prepare(`SELECT coll, rec_id, user_id, action FROM record_history WHERE company_id = ? AND coll IN (${SOD_COLLS.map(() => '?').join(',')}) AND at >= ? ORDER BY id LIMIT 300000`).all(user.company_id, ...SOD_COLLS, since);
+    const out = {};
+    for (const r of rows) {
+      if (!r.user_id) continue;
+      const k = r.coll + ':' + r.rec_id, o = out[k] || (out[k] = { c: r.user_id, e: [] });
+      if (!o.e.includes(r.user_id)) o.e.push(r.user_id);
+    }
+    return { actors: out, users: db.prepare('SELECT * FROM users WHERE company_id = ? ORDER BY created_at').all(user.company_id).map(publicUser) };
+  });
+
   /* ---------- API key & webhook ---------- */
   on('GET', '/api/integrations/keys', true, ({ user }) => {
     needRole(user, 'admin'); notApi(user);
