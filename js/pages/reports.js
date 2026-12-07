@@ -52,7 +52,7 @@ const ASOF_REPORTS = ['bs', 'ar_aging', 'ap_aging', 'open_inv', 'unpaid_bills', 
 function pageReports() {
   const fav = lsGet('bukukas.fav', ['pl', 'bs', 'ar_aging']);
   if (typeof syncCustomReports === 'function') syncCustomReports();
-  return pageHead('Laporan', `<a class="btn" href="#/anomalies">Deteksi anomali</a><a class="btn primary" href="#/custom-reports">${icon('plus', 16)} Laporan kustom</a>`) + `
+  return pageHead('Laporan', `<a class="btn" href="#/sustainability">Keberlanjutan (POJK 51)</a><a class="btn" href="#/anomalies">Deteksi anomali</a><a class="btn primary" href="#/custom-reports">${icon('plus', 16)} Laporan kustom</a>`) + `
     <h3 class="section-title">Favorit</h3>
     <div class="report-favs">${fav.filter(k => REPORT_META[k]).map(k => `<a class="card report-fav" href="#/report/${k}"><b>${REPORT_META[k].title}</b><span class="muted small">${REPORT_META[k].desc}</span></a>`).join('')}</div>
     ${REPORTS.map(g => `<h3 class="section-title">${g.group}</h3><div class="card report-list">${g === (typeof CR_GROUP !== 'undefined' && CR_GROUP) && !g.items.length ? '<div class="report-item"><a href="#/custom-reports">+ Buat laporan kustom</a><span class="muted small">Pilih sumber data, pengelompokan, ukuran, dan filter sendiri.</span></div>' : ''}${g.items.map(([k, t, d]) => `<div class="report-item"><button class="star ${fav.includes(k) ? 'on' : ''}" data-fav="${k}" title="Favorit">★</button><a href="#/report/${k}">${t}</a><span class="muted small">${d}</span></div>`).join('')}</div>`).join('')}`;

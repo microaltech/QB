@@ -4,6 +4,7 @@
    ========================================================= */
 function settingsTabs(active) {
   const t = [['#/settings', 'Perusahaan'], ['#/doc-settings', 'Tampilan dokumen'], ['#/import', 'Impor data'], ['#/migrate', 'Migrasi'], ['#/backups', 'Cadangan']];
+  if (can('admin')) t.push(['#/dedupe', 'Data ganda']);
   if (isRemote()) {
     if (can('admin')) t.push(['#/email-settings', 'Email'], ['#/owner-summary', 'Ringkasan bulanan'], ['#/integrations', 'Integrasi &amp; pembayaran'], ['#/users', 'Pengguna &amp; peran'], ['#/group', 'Grup &amp; konsolidasi'], ['#/audit', 'Riwayat aktivitas']);
     if (can('admin')) t.push(['#/data-feeds', 'Feed data'], ['#/snap', 'Bank SNAP BI'], ['#/sso', 'SSO &amp; SCIM']);

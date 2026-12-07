@@ -138,6 +138,9 @@ route('/shipments', p => pageShipments(p), 'sales');
 route('/snap', () => pageSnap(), 'settings');
 route('/developer', () => pageDeveloper(), 'settings');
 route('/sso', () => pageSso(), 'settings');
+route('/credit-risk', p => pageCreditRisk(p), 'sales');
+route('/sustainability', p => pageSustainability(p), 'reports');
+route('/dedupe', p => pageDedupe(p), 'settings');
 route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 
