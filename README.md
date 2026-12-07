@@ -178,6 +178,18 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Laporan keberlanjutan (POJK 51)** | Emisi Scope 1 (BBM, LPG) & Scope 2 (listrik) dari belanja di buku besar dengan asumsi harga & faktor emisi yang dapat diubah, intensitas emisi, kinerja ekonomi, indikator ketenagakerjaan |
 | **Skor risiko kredit** | Skor 0–100 & nilai A–E per pelanggan dari rata-rata keterlambatan, tunggakan, lama berlangganan, tren, dan retur; rincian skor; batas kredit yang disarankan dan diterapkan sekaligus |
 | **Gabung data ganda** | Deteksi pelanggan/pemasok/produk ganda (NPWP, email, telepon, SKU/barcode, nama mirip) lalu gabungkan: semua transaksi dipindah ke data utama, kolom kosong dilengkapi |
+| **Pajak tangguhan (PSAK 46)** | Beda temporer penyusutan komersial vs fiskal per kelompok harta PMK 72/2023, provisi yang belum dapat dibiayakan, aset pajak atas rugi fiskal, jurnal penyesuaian aset/liabilitas pajak tangguhan & beban pajak kini, rekonsiliasi tarif efektif |
+| **PBJT (pajak daerah)** | Pajak barang & jasa tertentu (restoran, hotel, parkir, hiburan) per wilayah/NPWPD: pilihan PBJT di faktur & kasir, rekap per masa, setoran & SPTPD, masuk kalender pajak; tidak tercampur dengan PPN |
+| **Transaksi afiliasi** | Tandai pihak berelasi (hubungan, negara, yurisdiksi bertarif rendah), ringkasan transaksi per pihak & jenis, uji ambang dokumentasi TP (PMK 172/2023), perbandingan harga CUP afiliasi vs independen, ekspor xlsx |
+| **Ekspor-impor** | PIB: CIF × kurs KMK, bea masuk, PPN & PPh 22 impor (pembulatan ribuan), PPN impor jadi PPN masukan, bea masuk dialokasikan ke HPP lewat landed cost. PEB: FOB, pemantauan DHE & penempatan DHE SDA. Kurs pajak mingguan (KMK) |
+| **Bank garansi & L/C** | Daftar jaminan penawaran/pelaksanaan/uang muka/pemeliharaan & L/C impor: margin tunai & provisi dijurnal, pemakaian L/C dari tagihan pemasok, pengingat jatuh tempo, pengembalian atau klaim |
+| **Pemisahan tugas (SoD)** | Matriks hak akses per pengguna dengan aturan konflik (pembelian+bank, penjualan+bank, gaji+bank, dll.) dan konflik nyata dari riwayat server: bayar tagihan sendiri, pemasok baru dibayar sendiri, menyetujui dokumen sendiri, karyawan fiktif |
+| **Kinerja pemasok** | Skor A–E dari ketepatan kirim terhadap PO, kelengkapan, mutu (retur & klaim), dan kepatuhan harga tagihan vs PO, plus lead time |
+| **Perjanjian kerangka** | Kontrak payung pembelian/penjualan: nilai maksimum, harga sepakat & kuota per produk, pemakaian dari dokumen yang ditautkan, peringatan saat nilai terlampaui/harga berbeda, pengingat & perpanjangan |
+| **Polis asuransi** | Polis per jenis, objek & aset yang diasuransikan, kecukupan nilai pertanggungan vs harga perolehan (underinsured), premi dibayar di muka + amortisasi otomatis, klaim & penggantian |
+| **Restoran & kafe** | Denah meja, pesanan per meja dengan catatan dapur, layar dapur (KDS) dengan penanda terlambat, pindah meja, pisah tagihan per menu atau bagi rata, service charge + PBJT/PPN, riwayat pesanan |
+| **Sekolah & kursus** | Siswa per kelas dengan wali sebagai pelanggan, jenis biaya bulanan/tahunan/sekali, beasiswa persen/nominal, tagihan bulanan otomatis (bebas PPN), tunggakan per kelas, naik kelas & kelulusan |
+| **Waralaba (franchisor)** | Outlet terwaralaba, laporan penjualan bulanan, tagihan royalti (dengan royalti minimum) & dana pemasaran otomatis, outlet yang belum melapor, peringkat & pertumbuhan outlet |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -219,7 +231,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       kasbon, konsolidasi], ai, wa, close [Q], procure [R],
                       retail & progress [S], connect [T: akuntan, keamanan, inbox, feed, simulasi kas],
                       crm [U], treasury [V], taxforms [W], audit [X: audit, otomatisasi, PDP],
-                      cloudbk, rental, forecast [Y])
+                      cloudbk, rental, forecast [Y], coop/property/donors [Z], taxadv [AE: pajak tangguhan,
+                      PBJT, TP], trade [AF: PIB/PEB, BG & L/C], control [AG: SoD, pemasok, perjanjian,
+                      asuransi], industry2 [AH: restoran, sekolah, waralaba])
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
 ```
@@ -326,3 +340,14 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **POJK 51**: konsumsi energi diperkirakan dari belanja ÷ harga rata-rata; ganti dengan data meter/struk bila tersedia. Faktor emisi default IPCC 2006 (BBM) dan faktor grid 0,87 kgCO₂e/kWh dapat diubah. Laporan keberlanjutan juga memerlukan narasi strategi & tata kelola dari manajemen.
 - **Skor kredit** adalah heuristik dari riwayat pembayaran di BukuKas sendiri, bukan skor biro kredit (SLIK OJK/Pefindo).
 - **Gabung data ganda** tidak dapat dibatalkan otomatis; buat cadangan lebih dulu. Rujukan di dokumen periode tertutup memerlukan password tutup buku.
+- **Pajak tangguhan** adalah estimasi berdasarkan kelompok harta PMK 72/2023 (penyusutan fiskal mulai bulan perolehan). Entitas SAK EMKM tidak menerapkan pajak tangguhan. Jurnal pajak kini mengkredit Utang PPh 29 sebelum dikurangi PPh 22/25 — setelah setor, netkan dengan kredit pajaknya.
+- **PBJT**: tanggal tenggat dapat diatur karena berbeda per perda; format SPTPD juga berbeda per daerah, jadi formulir di BukuKas adalah ringkasan untuk disalin ke sistem pemda.
+- **Transaksi afiliasi**: uji ambang TP Doc memakai data tahun sebelumnya di BukuKas; selisih harga CUP bukan otomatis tidak wajar (perlu analisis kesebandingan). Dokumentasi TP lengkap tetap disusun konsultan.
+- **PIB/PEB**: pembulatan bea masuk & PPN impor ke ribuan rupiah ke atas; aturan DHE (PP 36/2023 s.t.d.d. PP 8/2025, 100% selama 12 bulan untuk SDA) dapat diubah per PEB. Data resmi tetap dari CEISA.
+- **Bank garansi & L/C** dicatat sebagai komitmen di luar neraca; hanya margin tunai dan provisi yang dijurnal.
+- **Pemisahan tugas** memerlukan mode server (riwayat pembuat dokumen); konflik yang ditemukan bukan bukti kecurangan.
+- **Kinerja pemasok** memakai bobot tetap: tepat waktu 40, kelengkapan 20, mutu 25, harga 15.
+- **Asuransi**: underinsured ditandai bila nilai pertanggungan < 80% harga perolehan; nilai pengganti sebenarnya bisa berbeda.
+- **Restoran**: bagi rata membagi qty tiap menu (pecahan) sehingga stok berkurang proporsional; struk dicetak per pembayaran. Layar dapur memuat ulang tiap 15 detik (bukan push real-time).
+- **Sekolah**: tagihan dibuat tanpa PPN (jasa pendidikan); beasiswa dicatat sebagai potongan pendapatan. Dana BOS/hibah dicatat terpisah.
+- **Waralaba**: royalti & dana pemasaran dikenai PPN; PPh 23 15% yang dipotong terwaralaba dicatat saat pembayaran diterima. Dana pemasaran dicatat sebagai kewajiban.
