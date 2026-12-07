@@ -64,7 +64,7 @@ const COLLECTION = {
 const LEDGER_EXT = [], STOCK_EXT = [], TXN_EXT = [];
 /* Dokumen yang tidak memengaruhi buku besar */
 const NON_POSTING = new Set(['estimate', 'purchaseOrder', 'salesOrder', 'delivery', 'stockTransfer']);
-const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries', 'priceLists', 'promos', 'contracts', 'subscriptions', 'attendance', 'leaves', 'amortizations', 'requisitions', 'shifts', 'vouchers', 'opportunities', 'loans', 'leases', 'instruments', 'allocRules', 'automations', 'audits', 'pdpRequests', 'rentals', 'forecasts', 'coopMembers', 'coopLoans', 'propUnits', 'tenancies', 'meterReads', 'campaigns', 'workCenters', 'mfgOrders', 'rmas'];
+const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries', 'priceLists', 'promos', 'contracts', 'subscriptions', 'attendance', 'leaves', 'amortizations', 'requisitions', 'shifts', 'vouchers', 'opportunities', 'loans', 'leases', 'instruments', 'allocRules', 'automations', 'audits', 'pdpRequests', 'rentals', 'forecasts', 'coopMembers', 'coopLoans', 'propUnits', 'tenancies', 'meterReads', 'campaigns', 'workCenters', 'mfgOrders', 'rmas', 'severances', 'assetMaint', 'assetAudits'];
 const PAY_METHODS = ['Transfer Bank', 'Tunai', 'Kartu Kredit', 'Kartu Debit', 'Cek / Giro', 'QRIS', 'E-Wallet'];
 /* Pajak penghasilan yang dipotong (withholding) */
 const PPH_TYPES = {
