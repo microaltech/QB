@@ -131,6 +131,9 @@ route('/donors', p => pageDonors(p), 'industry');
 route('/mfg', p => pageMfg(p), 'inventory');
 route('/inv-analysis', p => pageInvAnalysis(p), 'inventory');
 route('/rma', p => pageRma(p), 'sales');
+route('/severance', p => pageSeverance(p), 'payroll');
+route('/pph21-recon', p => pagePph21Recon(p), 'payroll');
+route('/asset-care', p => pageAssetCare(p), 'accounting');
 route('/owner-summary', () => { afterRender(root => drawOwnerSummaryCfg($('[data-os-box]', root))); return pageHead('Ringkasan Bulanan') + settingsTabs('#/owner-summary') + '<div data-os-box></div>'; }, 'settings');
 
 

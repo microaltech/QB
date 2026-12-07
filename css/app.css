@@ -748,3 +748,9 @@ table.mini .num { text-align: right; }
 .don-bar div { width: 100%; max-width: 36px; background: var(--brand); border-radius: 4px 4px 0 0; min-height: 1px; }
 .don-bar span { font-size: 11px; color: var(--muted); }
 .don-rcpt table.mini td { border-bottom: 1px dotted var(--border); padding: 6px 4px; }
+
+/* ---------- Batch AA–AB: label QR aset ---------- */
+.qr-labels { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.qr-label { display: flex; gap: 10px; align-items: center; border: 1px dashed #c9ced6; border-radius: 6px; padding: 8px; background: #fff; break-inside: avoid; color: #000; }
+.qr-label svg { width: 84px; height: 84px; flex: none; }
+@media print { body.print-qr #main > :not(.qr-labels) { display: none !important; } .qr-labels { grid-template-columns: repeat(3, 1fr); } .qr-label { border-color: #999; } }
