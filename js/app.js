@@ -144,6 +144,7 @@ route('/clinic', p => pageClinic(p), 'industry');
 route('/agri', p => pageAgri(p), 'industry');
 route('/construct', p => pageConstruct(p), 'industry');
 route('/realestate', p => pageRealEstate(p), 'industry');
+route('/sak', p => pageSak(p), 'accounting');
 route('/fleet', p => pageFleet(p), 'inventory');
 route('/canvas', p => pageCanvas(p), 'inventory');
 route('/picking', p => pagePicking(p), 'inventory');

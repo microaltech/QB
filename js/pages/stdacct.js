@@ -101,7 +101,8 @@ const IMP_IND = {
 };
 const assetCarrying = (a, asOf = todayISO()) => {
   const st = assetStatus(a), imp = round2(sum((a.impairments || []).filter(x => x.date <= asOf), x => num(x.amount)));
-  return { cost: num(a.cost), accum: st.accum, imp, carrying: round2(st.book - imp) };
+  const rev = round2(sum((a.revals || []).filter(x => x.date <= asOf), x => num(x.change)));
+  return { cost: num(a.cost), accum: st.accum, imp, rev, carrying: round2(st.book - imp + rev) };
 };
 /* Nilai pakai: arus kas bersih tahunan didiskonto + nilai terminal */
 function viuCalc(flows, ratePct, terminal = 0) {
