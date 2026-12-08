@@ -147,6 +147,7 @@ route('/developer', p => pageDeveloper(p), 'industry');
 route('/fleet', p => pageFleet(p), 'inventory');
 route('/canvas', p => pageCanvas(p), 'inventory');
 route('/picking', p => pagePicking(p), 'inventory');
+route('/fx-deriv', p => pageFxDeriv(p), 'accounting');
 route('/donors', p => pageDonors(p), 'industry');
 route('/mfg', p => pageMfg(p), 'inventory');
 route('/inv-analysis', p => pageInvAnalysis(p), 'inventory');
