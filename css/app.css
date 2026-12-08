@@ -810,3 +810,6 @@ tr.strike td { text-decoration: line-through; }
 .unit-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; color: inherit; text-decoration: none; border-left: 4px solid var(--border); }
 .unit-tile:hover { background: var(--border-soft); }
 .unit-tile.st-open { border-left-color: var(--brand); } .unit-tile.st-partial { border-left-color: #d97706; } .unit-tile.st-draft { border-left-color: #7c3aed; } .unit-tile.st-paid { border-left-color: #16a34a; }
+/* Batch AN: picking */
+.pick-box { display: inline-block; width: 16px; height: 16px; border: 1.5px solid var(--text-muted, #888); border-radius: 3px; }
+@media print { body.pick-print #main > :not(.grid) { display: none !important; } body.pick-print #main .grid > :not(.pick-doc) { display: none !important; } body.pick-print .pick-doc button { display: none; } body.pick-print #main .grid { display: block; } }

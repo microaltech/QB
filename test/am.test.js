@@ -70,7 +70,7 @@ test('Developer: jadwal bayar KPR & bertahap, uang muka penjualan, serah terima,
     const s = { id: 's1', unitId: 'u1', customerId: 'c1', date: '2026-01-05', price: 500000000, discount: 0, ppn: 11, bookingFee: 5000000, dpPct: 20, dpN: 3, scheme: 'kpr', firstDue: '2026-02-05', pphRate: 2.5 };
     s.schedule = devSchedule(s); DB.devSales.push(s);
     put(devBillOps(s, s.schedule.slice(0, 2), '2026-01-05'));
-    const I = devInvs(s); put([{ coll: 'payments', data: { id: 'pay1', number: 'P1', date: '2026-01-20', customerId: 'c1', depositTo: bank.id, amount: salesTotals(I[0]).total + salesTotals(I[1]).total, applied: I.map(i => ({ docId: i.id, amount: salesTotals(i).total })) } }]);
+    const I = devInvs(s); put([{ coll: 'payments', data: { id: 'pay1', number: 'P1', date: '2026-01-20', customerId: 'c1', depositAcct: bank.id, amount: salesTotals(I[0]).total + salesTotals(I[1]).total, applied: I.map(i => ({ docId: i.id, amount: salesTotals(i).total })) } }]);
     const adv = (() => { const a = sysAcct('dev_adv').id; return round2(sum(ledger().filter(x => x.acct === a), x => x.dr - x.cr)); })();
     const M = devPphMonth('2026-01'); const j = devPphJournal('2026-01'); put([{ coll: 'journals', data: j }]);
     put(devHandoverOps(DB.devSales[0], '2026-06-30'));
