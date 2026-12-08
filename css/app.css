@@ -805,3 +805,8 @@ tr.strike td { text-decoration: line-through; }
 .hotel-grid td.occ { background: color-mix(in srgb, var(--brand) 18%, transparent); }
 .hotel-grid td.occ.st-in { background: color-mix(in srgb, var(--brand) 40%, transparent); }
 .hotel-grid td.occ.st-out { background: var(--bg); color: var(--muted); }
+/* Batch AM: developer properti */
+.unit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.unit-tile { display: flex; flex-direction: column; gap: 2px; padding: 10px; border: 1px solid var(--border); border-radius: 8px; color: inherit; text-decoration: none; border-left: 4px solid var(--border); }
+.unit-tile:hover { background: var(--border-soft); }
+.unit-tile.st-open { border-left-color: var(--brand); } .unit-tile.st-partial { border-left-color: #d97706; } .unit-tile.st-draft { border-left-color: #7c3aed; } .unit-tile.st-paid { border-left-color: #16a34a; }
