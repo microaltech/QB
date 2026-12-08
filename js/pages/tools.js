@@ -41,6 +41,9 @@ function exportCoretax(p) {
 }
 
 /* ---------- Koreksi fiskal & PPh Badan ---------- */
+/* Aturan fiskal bawaan untuk akun sistem tertentu (dapat diganti per akun) */
+const FISCAL_SYS_DEFAULT = {};
+const fiscRule = (rules, a) => rules[a.id] ?? FISCAL_SYS_DEFAULT[a.sys] ?? '';
 const FISCAL_RULES = { '': '—', nd: 'Koreksi positif 100% (tidak dapat dikurangkan)', nd50: 'Koreksi positif 50%', final: 'Koreksi negatif (penghasilan final / bukan objek)' };
 function fiscalCalc(year) {
   const from = `${year}-01-01`, to = `${year}-12-31`;
@@ -52,7 +55,7 @@ function fiscalCalc(year) {
   const pl = round2(plSummary(from, to).net + incomeTaxExp(from, to));
   const auto = [];
   for (const a of accts) {
-    const r = rules[a.id]; if (!r) continue;
+    const r = fiscRule(rules, a); if (!r) continue;
     const v = m[a.id];
     if (r === 'nd') auto.push({ a, rule: r, pos: Math.abs(v) });
     else if (r === 'nd50') auto.push({ a, rule: r, pos: round2(Math.abs(v) / 2) });
@@ -119,7 +122,7 @@ function fiscalView(params, head) {
       </div>
       <h4>Aturan per akun</h4>
       ${accts.length ? '' : `<p class="muted small">Belum ada akun pendapatan/beban yang bersaldo di ${year}.</p>`}
-      <table class="table compact">${accts.map(a => `<tr><td>${esc(acctLabel(a))}</td><td class="num">${money(m[a.id], false)}</td><td><select class="input" data-rule="${a.id}">${Object.entries(FISCAL_RULES).map(([k, v]) => `<option value="${k}" ${(rules[a.id] || '') === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}</table>
+      <table class="table compact">${accts.map(a => `<tr><td>${esc(acctLabel(a))}</td><td class="num">${money(m[a.id], false)}</td><td><select class="input" data-rule="${a.id}">${Object.entries(FISCAL_RULES).map(([k, v]) => `<option value="${k}" ${(fiscRule(rules, a)) === k ? 'selected' : ''}>${v}</option>`).join('')}</select></td></tr>`).join('')}</table>
       <h4>Koreksi manual</h4><p class="muted small">Isi positif untuk koreksi positif, negatif untuk koreksi negatif (mis. selisih penyusutan fiskal).</p>
       <div data-man>${(F.man.items || []).map(manRow).join('')}</div><button class="btn sm" type="button" data-man-add>Tambah koreksi</button>
       ${admin ? '<div class="right"><button class="btn primary" data-fiscal-save>Simpan &amp; hitung ulang</button></div>' : ''}

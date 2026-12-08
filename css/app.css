@@ -793,3 +793,8 @@ table.mini .num { text-align: right; }
 tr.strike td { text-decoration: line-through; }
 .warn-card { border-left: 4px solid var(--warn); }
 @media (max-width: 800px) { .resto-order { grid-template-columns: 1fr; } }
+
+/* Batch AI: CALK */
+.calk-doc h1 { font-size: 18px; text-align: center; margin: 2px 0; } .calk-doc h2 { font-size: 15px; margin-top: 18px; } .calk-doc .c { text-align: center; color: var(--muted, #667); }
+.calk-t { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-size: 13px; } .calk-t th, .calk-t td { border-bottom: 1px solid var(--border-soft, #eee); padding: 4px 8px; text-align: left; } .calk-t .num { text-align: right; }
+@media print { body.calk-print #main > :not(.calk-doc) { display: none !important; } body.calk-print .calk-doc { border: 0; padding: 0; } }
