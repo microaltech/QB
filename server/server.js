@@ -16,6 +16,7 @@ const RV = require('./reportvm');
 const AI = require('./ai');
 const EXTRAS = require('./extras');
 const MORE = require('./more');
+const DROOM = require('./dataroom');
 const AUTOMATE = require('./automate');
 const CLOUD = require('./cloud');
 const INTEGR = require('./integr');
@@ -1862,6 +1863,7 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
   const EXT = EXTRAS.init({ db, on, A, HttpError, bad, audit, getCompany, kvGet, kvSet, needRole, now, exportData, RV, raw, publicUser, companyOut, settingsOf, useBackupCode, cookieSecure, publicUrl,
     fetch: extFetch || undefined, googleClientId, googleClientSecret, trustProxy });
   const MOR = MORE.init({ db, on, tx, A, HttpError, bad, audit, getCompany, kvGet, kvSet, needRole, now, exportData, RV, R, P, settingsOf, getRec, listRecs, writeRecord, fireHooks, EXT, publicUrl, fetch: extFetch || undefined, COLLECTIONS });
+  const DRM = DROOM.init({ db, on, A, HttpError, bad, audit, kvGet, kvSet, needRole, now, exportData, RV, R, getCompany, EXT, publicUrl });
   const AUT = AUTOMATE.init({ db, on, needRole, bad, HttpError, now, audit, listRecs, getRec, writeRecord, fireHooks, getCompany, kvGet, kvSet, notify: EXT.notify, sendMail: mail.sendMail, smtpCfg, publicUrl, tx: fn => tx(db, fn), fetch: extFetch || undefined });
   const CLD = CLOUD.init({ db, on, needRole, bad, HttpError, now, audit, kvGet, kvSet, getCompany, exportData, importData, createSnapshot, companyOut, publicUrl, tx: fn => tx(db, fn), fetch: extFetch || undefined, googleClientId, googleClientSecret, COLLECTIONS });
   const ITG = INTEGR.init({ db, on, needRole, bad, HttpError, now, audit, kvGet, kvSet, listRecs, getRec, writeRecord, fireHooks, routes, publicUrl, A, tx: fn => tx(db, fn), fetch: extFetch || undefined });
@@ -1907,6 +1909,9 @@ function createApp({ dbFile = process.env.DB_FILE || path.join(ROOT, 'data', 'bu
     if (pp && req.method === 'POST') {
       req.resume();
       try { return await createPayment(req, res, decodeURIComponent(pp[1])); } catch (e) { console.error(e); res.writeHead(500); return res.end(); }
+    }
+    if (url.pathname.startsWith('/dr/')) {
+      try { if (await DRM.handleRaw(req, res, url)) return; } catch (e) { console.error(e); if (!res.headersSent) { res.writeHead(500); } return res.end(); }
     }
     if (url.pathname.startsWith('/sign/')) {
       try { if (await MOR.handleRaw(req, res, url)) return; } catch (e) { console.error(e); if (!res.headersSent) { res.writeHead(500); } return res.end(); }
