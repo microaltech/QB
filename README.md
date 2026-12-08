@@ -207,6 +207,19 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Hotel & penginapan** | Kamar & status kebersihan, reservasi tanpa bentrok, kalender 14 hari, night audit, folio, check-out ke faktur PBJT, okupansi/ADR/RevPAR |
 | **Klinik & apotek** | Pasien & kunjungan (diagnosis ICD-10), resep dengan stok per lot FEFO, peringatan alergi, tagihan jasa medis bebas PPN, obat hampir kedaluwarsa |
 | **Pertanian & peternakan (PSAK 69)** | Siklus tanam/ternak, biaya dikapitalisasi ke aset biologis, mutasi populasi, nilai wajar − biaya menjual, panen ke persediaan, biaya per unit |
+| **Kontraktor** | RAB (nilai kontrak) & RAP (anggaran biaya) per item, opname progres, tagihan uang muka/termin dengan potongan uang muka & retensi, pelepasan retensi, PPh 4(2) final PP 9/2022 per kualifikasi, realisasi biaya vs RAP |
+| **Developer properti** | Unit/kavling per blok, pemesanan dengan jadwal tanda jadi–uang muka–KPR/angsuran, uang muka penjualan, akad & serah terima (pendapatan & HPP), PPh final pengalihan 2,5%/1% per bulan, simulasi BPHTB |
+| **Armada** | Kendaraan & pengemudi, perjalanan dengan uang jalan & pertanggungjawaban (BBM, tol, lainnya), servis & BBM, biaya per km/perjalanan, pengingat KIR, STNK, pajak, asuransi & servis berkala |
+| **Sales kanvas** | Muat stok ke gudang mobil, penjualan tunai/kredit & tagih piutang di jalan, tutup rute: hitung sisa stok, retur ke gudang, selisih stok & kas, setoran harian |
+| **Rak & picking** | Lokasi rak/bin per gudang dengan urutan jalur, penempatan barang, daftar ambil gabungan beberapa pesanan diurutkan menurut jalur, cetak & tandai diambil |
+| **Konsolidasi lanjutan** | Goodwill / pembelian dengan diskon, kepentingan nonpengendali (proporsional), eliminasi laba belum terealisasi dalam persediaan (ke bawah & ke atas), penurunan nilai goodwill, jurnal eliminasi |
+| **Forward & swap valas** | Kontrak beli/jual, kaki dekat swap, nilai wajar & jurnal mark-to-market, lindung nilai arus kas via OCI dengan reklasifikasi, penyelesaian neto |
+| **Restitusi PPN** | Masa lebih bayar dari SPT Masa PPN, jalur normal/pengembalian pendahuluan, batas waktu DJP, kelengkapan dokumen, SKP (koreksi dibebankan) & pencairan |
+| **Draf SPT OP (1770/1770 S/SS)** | Penghasilan usaha via norma (NPPN), pembukuan, atau PP 55 final; gaji (1721-A1), zakat, PTKP, tarif Pasal 17, kredit pajak, PPh 29 & PPh 25 berikutnya, harta & utang, ekspor Excel |
+| **Helpdesk** | Tiket per saluran & kategori, SLA tanggapan/penyelesaian per prioritas, jeda menunggu pelanggan, eskalasi 2 tingkat, tautan faktur/perintah kerja, buat perintah kerja dari tiket, statistik |
+| **Kontrol kualitas** | Barang wajib QC, inspeksi penerimaan & produksi dengan kode cacat, terima sebagian, karantina di gudang QC, retur ke pemasok (kredit pemasok) atau pemusnahan, tingkat cacat/PPM per pemasok |
+| **Arsip dokumen** | Indeks semua lampiran transaksi + dokumen legal/perizinan, pencarian & filter, masa simpan 10 tahun (UU KUP), dokumen permanen, transaksi tanpa bukti, izin yang akan berakhir |
+| **Travel, umrah & haji** | Paket dengan kuota, harga per tipe kamar & anggaran biaya, jamaah & dokumen/paspor, cicilan s.d. H-30, uang muka peserta, pengakuan pendapatan saat pulang, manifest Excel, PPN besaran tertentu paket wisata |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -253,7 +266,10 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       asuransi], industry2 [AH: restoran, sekolah, waralaba],
                       stdacct [AI: ECL, impairment, PSAK 72, CALK], equity [AJ: ekuitas, dividen,
                       thin cap, investasi], taxintl [AK: PPh 26, natura, KMS, PBB/PKB], hr3 & industry3
-                      [AL: rekrutmen, KPI, hotel, klinik, pertanian])
+                      [AL: rekrutmen, KPI, hotel, klinik, pertanian], industry4 [AM: kontraktor,
+                      developer], logistics [AN: armada, kanvas, picking], groupfin [AO: konsolidasi
+                      lanjutan, derivatif, restitusi PPN, SPT OP], service & travel [AP: helpdesk, QC,
+                      arsip, travel/umrah])
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
 ```
@@ -384,3 +400,15 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Hotel**: tarif kamar per reservasi (tanpa tarif dinamis/musim); check-out lebih awal membatalkan malam yang belum dilewati; deposit tamu dicatat lewat uang muka penjualan.
 - **Klinik** bukan sistem rekam medis elektronik (tidak terhubung SATUSEHAT/BPJS); obat dikenai PPN 0% secara bawaan (`company.clinic.drugTax`).
 - **Pertanian**: nilai wajar diukur manual per siklus; tanaman produktif (sawit, karet) dicatat sebagai aset tetap, bukan aset biologis.
+- **Kontraktor**: pendapatan diakui sebesar tagihan termin (berdasarkan opname), bukan metode persentase penyelesaian biaya; PPh 4(2) dicatat sebagai nota kredit saat pemberi kerja memotong. Tarif mengikuti PP 9/2022 dan dapat ditimpa per kontrak.
+- **Developer**: pendapatan diakui penuh saat serah terima (titik waktu); unit dengan pengendalian beralih sepanjang waktu (mis. apartemen inden tertentu) belum didukung. HPP unit diisi manual; BPHTB hanya simulasi.
+- **Armada**: biaya per km belum memasukkan penyusutan & gaji pengemudi; pengingat servis memakai km odometer yang dicatat di perjalanan/servis.
+- **Sales kanvas**: stok di mobil dicatat sebagai gudang tersendiri; selisih kas default ke akun piutang karyawan/beban lain-lain yang dipilih saat tutup rute.
+- **Konsolidasi lanjutan** dihitung sebagai lapisan kertas kerja di atas laporan konsolidasi (tidak mengubah buku entitas); KNP memakai metode proporsional, ekuitas saat akuisisi diisi manual.
+- **Derivatif**: nilai wajar tanpa diskonto & tanpa risiko kredit; lindung nilai dianggap efektif penuh — dokumentasi & uji efektivitas PSAK 71 tetap diperlukan.
+- **Restitusi PPN**: batas waktu dihitung dalam hari kalender; imbalan bunga atas keterlambatan DJP tidak dihitung.
+- **SPT OP** hanya draf; persentase NPPN diisi sesuai jenis usaha & kota, dan kredit PPh 22/23 diisi manual.
+- **Helpdesk**: SLA dihitung dalam jam kalender (belum memakai jam kerja/hari libur); tiket dibuat oleh staf, belum dari email/portal pelanggan.
+- **QC**: satu inspeksi per baris penerimaan/produksi; retur membuat kredit pemasok dengan harga perolehan baris penerimaan.
+- **Arsip**: lampiran tetap disimpan di dokumen asalnya; pemusnahan dokumen setelah masa simpan dilakukan manual.
+- **Travel**: pendapatan diakui saat kepulangan sebesar yang telah ditagih; biaya paket perlu ditandai proyek paket dan memakai akun Biaya Paket Dibayar di Muka agar ikut dibebankan saat pengakuan.
