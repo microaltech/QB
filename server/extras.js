@@ -485,7 +485,7 @@ function init(X) {
     try {
       if (name.startsWith('report/')) {
         const key = name.slice(7); if (!/^\w{1,40}$/.test(key)) return err(400, 'Kunci laporan tidak valid');
-        const r = RV.runReport(data, key, { p: url.searchParams.get('p') || undefined, from: url.searchParams.get('from') || undefined, to: url.searchParams.get('to') || undefined, asOf: asOf || undefined });
+        const r = RV.runReport(data, key, { p: url.searchParams.get('p') || (url.searchParams.get('from') || url.searchParams.get('to') ? 'custom' : undefined), from: url.searchParams.get('from') || undefined, to: url.searchParams.get('to') || undefined, asOf: asOf || undefined });
         if (!r.csv) return err(404, 'Laporan ini tidak memiliki versi tabel');
         if (fmt === 'csv') return send(200, '﻿' + r.csv, 'text/csv; charset=utf-8');
         const [head, ...lines] = r.csv.split(/\r?\n/).filter(Boolean).map(parseCsvLine);
