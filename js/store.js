@@ -64,7 +64,7 @@ const COLLECTION = {
 const LEDGER_EXT = [], STOCK_EXT = [], TXN_EXT = [];
 /* Dokumen yang tidak memengaruhi buku besar */
 const NON_POSTING = new Set(['estimate', 'purchaseOrder', 'salesOrder', 'delivery', 'stockTransfer']);
-const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries', 'priceLists', 'promos', 'contracts', 'subscriptions', 'attendance', 'leaves', 'amortizations', 'requisitions', 'shifts', 'vouchers', 'opportunities', 'loans', 'leases', 'instruments', 'allocRules', 'automations', 'audits', 'pdpRequests', 'rentals', 'forecasts', 'coopMembers', 'coopLoans', 'propUnits', 'tenancies', 'meterReads', 'campaigns', 'workCenters', 'mfgOrders', 'rmas', 'severances', 'assetMaint', 'assetAudits', 'customsDocs', 'tradeFins', 'agreements', 'policies', 'restoTables', 'restoOrders', 'students', 'franchisees', 'outletReports', 'revContracts', 'shareholders', 'shareMoves', 'dividends', 'investments', 'natura', 'kmsProjects', 'localTaxes', 'jobs', 'applicants', 'kpiReviews', 'hotelRooms', 'hotelStays', 'patients', 'visits', 'agriCycles', 'consProjects', 'devUnits', 'devSales', 'vehicles', 'vehicleLogs', 'trips', 'canvasRuns', 'bins', 'fxDerivs', 'vatRefunds', 'tickets', 'qcInspections', 'archiveDocs', 'tourPackages', 'pilgrims', 'devProjects'];
+const ALL_COLLECTIONS = ['accounts', 'customers', 'vendors', 'items', ...Object.values(COLLECTION), 'reconciliations', 'bankLines', 'bankRules', 'recurring', 'budgets', 'assets', 'classes', 'employees', 'warehouses', 'timeEntries', 'priceLists', 'promos', 'contracts', 'subscriptions', 'attendance', 'leaves', 'amortizations', 'requisitions', 'shifts', 'vouchers', 'opportunities', 'loans', 'leases', 'instruments', 'allocRules', 'automations', 'audits', 'pdpRequests', 'rentals', 'forecasts', 'coopMembers', 'coopLoans', 'propUnits', 'tenancies', 'meterReads', 'campaigns', 'workCenters', 'mfgOrders', 'rmas', 'severances', 'assetMaint', 'assetAudits', 'customsDocs', 'tradeFins', 'agreements', 'policies', 'restoTables', 'restoOrders', 'students', 'franchisees', 'outletReports', 'revContracts', 'shareholders', 'shareMoves', 'dividends', 'investments', 'natura', 'kmsProjects', 'localTaxes', 'jobs', 'applicants', 'kpiReviews', 'hotelRooms', 'hotelStays', 'patients', 'visits', 'agriCycles', 'consProjects', 'devUnits', 'devSales', 'vehicles', 'vehicleLogs', 'trips', 'canvasRuns', 'bins', 'fxDerivs', 'vatRefunds', 'tickets', 'qcInspections', 'archiveDocs', 'tourPackages', 'pilgrims', 'devProjects', 'govContracts', 'taxIncentives'];
 const PAY_METHODS = ['Transfer Bank', 'Tunai', 'Kartu Kredit', 'Kartu Debit', 'Cek / Giro', 'QRIS', 'E-Wallet'];
 /* Pajak penghasilan yang dipotong (withholding) */
 const PPH_TYPES = {
@@ -219,7 +219,7 @@ function paidOn(kind, id) {
   const pays = kind === 'invoice' ? DB.payments : DB.billPayments;
   const credits = kind === 'invoice' ? DB.creditMemos : DB.vendorCredits;
   let s = 0;
-  for (const p of pays) for (const a of p.applied || []) if (a.docId === id) s += num(a.amount) + num(a.pph);
+  for (const p of pays) for (const a of p.applied || []) if (a.docId === id) s += num(a.amount) + num(a.pph) + num(a.ppn);
   for (const c of credits) for (const a of c.applied || []) if (a.docId === id) s += num(a.amount);
   return round2(s);
 }
@@ -378,15 +378,17 @@ function ledger() {
     const rp = fx(p), docs = isRcv ? DB.invoices : DB.bills, ctrl = isRcv ? AR : AP;
     const src = { type, id: p.id, num: p.number, name: partyName(isRcv ? 'customer' : 'vendor', isRcv ? p.customerId : p.vendorId), memo: p.memo || '', ...cls(p) };
     const cash = paymentAmount(p) * rp;
-    let ctl = 0, pph = 0;
-    for (const a of p.applied || []) { const d = docs.find(x => x.id === a.docId); const rd = d ? fx(d) : rp; ctl += (num(a.amount) + num(a.pph)) * rd; pph += num(a.pph) * rp; }
+    let ctl = 0, pph = 0, ppn = 0; const pphBy = {};
+    /* a.pph: PPh dipotong pelanggan (akun a.pphAcct, bawaan PPh 23 dibayar di muka); a.ppn: PPN dipungut pemungut (WAPU) */
+    for (const a of p.applied || []) { const d = docs.find(x => x.id === a.docId); const rd = d ? fx(d) : rp; ctl += (num(a.amount) + num(a.pph) + num(a.ppn)) * rd; pph += num(a.pph) * rp; ppn += num(a.ppn) * rp; if (num(a.pph)) { const k = a.pphAcct || PPHPRE; pphBy[k] = (pphBy[k] || 0) + num(a.pph) * rp; } }
     ctl += unappliedOf(type, p) * rp;
-    ctl = round2(ctl); pph = round2(pph);
+    ctl = round2(ctl); pph = round2(pph); ppn = round2(ppn);
     if (isRcv) {
       add(p.date, p.depositAcct, cash, 0, src);
-      add(p.date, PPHPRE, pph, 0, { ...src, memo: 'PPh dipotong pelanggan' });
+      for (const [k, v] of Object.entries(pphBy)) add(p.date, k, round2(v), 0, { ...src, memo: 'PPh dipotong pelanggan' });
+      add(p.date, TAX, ppn, 0, { ...src, memo: 'PPN dipungut pemungut (WAPU)' });
       add(p.date, ctrl, 0, ctl, src);
-      add(p.date, FX, 0, round2(cash + pph - ctl), { ...src, memo: 'Selisih kurs' });
+      add(p.date, FX, 0, round2(cash + pph + ppn - ctl), { ...src, memo: 'Selisih kurs' });
     } else {
       add(p.date, ctrl, ctl, 0, src);
       add(p.date, p.payAcct, 0, cash, src);

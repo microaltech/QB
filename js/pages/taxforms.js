@@ -24,8 +24,8 @@ function ppnMasaYear(year) {
     for (const [, d] of sales) { const t = salesTotals(d), v = round2(t.dpp * fx(d)); if (ppnTax(d)) dppTaxed += v; else dppFree += v; }
     const retur = sum(DB.creditMemos.filter(d => d.date >= s && d.date <= e), d => { const t = salesTotals(d); return ppnTax(d) ? t.dpp * fx(d) : 0; });
     const out = round2(r.out), inp = round2(r.inp), compIn = carry;
-    const net = round2(out - inp - compIn);
-    const res = { m, label: r.label, s, e, dppTaxed: round2(dppTaxed - retur), dppFree: round2(dppFree), out, inp, compIn, net, pay: Math.max(0, net), lb: Math.max(0, -net), paid: r.paid,
+    const wapu = round2(r.wapu || 0), net = round2(out - wapu - inp - compIn);
+    const res = { m, label: r.label, s, e, dppTaxed: round2(dppTaxed - retur), dppFree: round2(dppFree), out, wapu, inp, compIn, net, pay: Math.max(0, net), lb: Math.max(0, -net), paid: r.paid,
       due: monthEnd(addMonthsKeep(s, 1)), restitusi: !!(comp.restitusi || {})[`${year}-${String(m).padStart(2, '0')}`] };
     carry = res.lb && !res.restitusi ? res.lb : 0;
     return res;
@@ -60,7 +60,7 @@ function ppnMasaView(params, head) {
       ${line('A.', 'Penyerahan yang PPN-nya harus dipungut sendiri (DPP)', r.dppTaxed)}${line('B.', 'Penyerahan tidak terutang / dibebaskan / tidak dipungut (DPP)', r.dppFree)}
       ${line('', '<b>Pajak Keluaran</b>', r.out, 'k-sub')}
       <tr class="k-section"><td colspan="3">II. Penghitungan PPN kurang bayar / lebih bayar</td></tr>
-      ${line('A.', 'Pajak Keluaran yang harus dipungut', r.out)}${line('B.', 'Pajak Masukan yang dapat diperhitungkan', r.inp)}${line('C.', 'Kompensasi kelebihan PPN masa sebelumnya', r.compIn)}
+      ${line('A.', 'Pajak Keluaran yang harus dipungut', r.out)}${r.wapu ? line('', '− PPN yang dipungut oleh pemungut PPN (kode 02/03)', r.wapu) : ''}${line('B.', 'Pajak Masukan yang dapat diperhitungkan', r.inp)}${line('C.', 'Kompensasi kelebihan PPN masa sebelumnya', r.compIn)}
       ${line('D.', r.net >= 0 ? '<b>PPN kurang bayar</b>' : '<b>PPN lebih bayar</b>', Math.abs(r.net), 'k-grand')}
       ${r.lb ? `<tr><td></td><td colspan="2" class="muted small">Lebih bayar ${r.restitusi ? 'diminta restitusi' : 'dikompensasikan ke masa berikutnya'}.</td></tr>` : ''}
       ${line('', 'Sudah disetor / dikompensasi di buku', r.paid)}

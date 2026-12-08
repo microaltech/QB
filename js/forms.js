@@ -735,7 +735,7 @@ function openPaymentForm(type, id, preset = {}) {
     const mine = Object.fromEntries((src?.applied || []).map(a => [a.docId, a]));
     const rows = coll.filter(d => d[partyKey] === pid && curOf(d) === cur).map(d => {
       const total = isRcv ? salesTotals(d).total : purchaseTotal(d);
-      const mineAmt = mine[d.id] ? num(mine[d.id].amount) + num(mine[d.id].pph) : 0;
+      const mineAmt = mine[d.id] ? num(mine[d.id].amount) + num(mine[d.id].pph) + num(mine[d.id].ppn) : 0;
       const open = round2((isRcv ? invoiceBalance(d) : billBalance(d)) + mineAmt);
       return { d, total, open, cur: mine[d.id] ? num(mine[d.id].amount) : 0, pph: mine[d.id] ? num(mine[d.id].pph) : 0 };
     }).filter(x => x.open > 0.004).sort((a, b) => a.d.date.localeCompare(b.d.date));
@@ -776,7 +776,7 @@ function openPaymentForm(type, id, preset = {}) {
   bindSave(m, type, () => {
     const d = formData(f);
     if (!d[partyKey]) { toast(`Pilih ${isRcv ? 'pelanggan' : 'pemasok'} terlebih dahulu`, 'err'); return null; }
-    const applied = $$('input[data-pay]', box).map(i => { const a = { docId: i.dataset.pay, amount: round2(num(i.value)) }; const p = $(`[data-pph="${i.dataset.pay}"]`, box); if (p && withPph() && num(p.value)) a.pph = round2(num(p.value)); return a; }).filter(a => a.amount > 0 || a.pph);
+    const applied = $$('input[data-pay]', box).map(i => { const a = { docId: i.dataset.pay, amount: round2(num(i.value)) }; const p = $(`[data-pph="${i.dataset.pay}"]`, box); if (p && withPph() && num(p.value)) a.pph = round2(num(p.value)); const was = (doc.applied || []).find(x => x.docId === a.docId); if (was?.ppn) a.ppn = was.ppn; if (was?.pphAcct && a.pph) a.pphAcct = was.pphAcct; return a; }).filter(a => a.amount > 0 || a.pph || a.ppn);
     const amount = round2(num(d.amount));
     if (!(amount > 0) && !applied.length) { toast('Masukkan jumlah pembayaran', 'err'); return null; }
     if (amount < sum(applied, a => a.amount) - 0.004) { toast('Jumlah pembayaran lebih kecil dari total yang diterapkan', 'err'); return null; }
