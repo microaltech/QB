@@ -144,6 +144,8 @@ const TAX_KINDS = {
   spt_badan: { label: 'SPT Tahunan PPh Badan' },
   a1: { label: 'Bukti potong 1721-A1 ke karyawan' },
 };
+/* Modul lain dapat menambah tenggat: fn(from, to) → [{key, kind, action, period, due, date, label, fixed}] */
+const TAXCAL_EXT = [];
 /* Daftar tenggat dalam rentang [from, to] */
 function taxDeadlines(from, to) {
   const out = [];
@@ -152,9 +154,9 @@ function taxDeadlines(from, to) {
   // masa pajak yang tenggatnya bisa jatuh dalam rentang: dari 2 bulan sebelum `from` s/d bulan `to`
   for (let p = addMonths(from, -2); p <= to; p = addMonths(p, 1)) {
     const per = ymOf(p);
-    for (const k of ['pph21', 'pph23', 'pph42']) {
+    for (const k of ['pph21', 'pph23', 'pph42', 'pph26', 'ppn_kms'].filter(k => TAX_KINDS[k])) {
       if (k === 'pph21' && !hasEmp && !taxMovement('pph21', per)) continue;
-      if (k !== 'pph21' && !taxMovement(k, per) && !co.taxCalAll) continue;
+      if (k !== 'pph21' && !taxMovement(TAX_KINDS[k].sys, per) && !(co.taxCalAll && ['pph23', 'pph42'].includes(k))) continue;
       add(k, 'setor', per, dayOfNext(per, 15)); add(k, 'lapor', per, dayOfNext(per, 20));
     }
     if (num(co.pph25) > 0) add('pph25', 'setor', per, dayOfNext(per, 15), { fixed: num(co.pph25) });
@@ -167,6 +169,7 @@ function taxDeadlines(from, to) {
     add('spt_badan', 'lapor', String(y), `${y + 1}-04-30`);
     if (hasEmp) add('a1', 'batas', String(y), `${y + 1}-01-31`);
   }
+  for (const fn of TAXCAL_EXT) for (const x of fn(from, to)) if (x.date >= from && x.date <= to) out.push(x);
   for (const t of out) t.amount = taxAmount(t);
   // masa yang sudah berakhir tanpa pajak terutang: tidak ada setoran (SPT nihil tetap dilaporkan)
   const today = todayISO();

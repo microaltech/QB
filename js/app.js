@@ -136,6 +136,7 @@ route('/calk', p => pageCalk(p), 'accounting');
 route('/rev-contracts', p => pageRevContracts(p), 'sales');
 route('/equity', p => pageEquity(p), 'accounting');
 route('/investments', p => pageInvestments(p), 'accounting');
+route('/natura', p => pageNatura(p), 'payroll');
 route('/donors', p => pageDonors(p), 'industry');
 route('/mfg', p => pageMfg(p), 'inventory');
 route('/inv-analysis', p => pageInvAnalysis(p), 'inventory');
