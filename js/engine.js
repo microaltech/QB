@@ -123,11 +123,15 @@ function assetSchedule(a) {
   let book = round2(num(a.cost) - num(a.openingAccum));
   const salvage = num(a.salvage);
   let accum = num(a.openingAccum);
-  const slMonthly = remaining > 0 ? (book - salvage) / remaining : 0;
+  let slMonthly = remaining > 0 ? (book - salvage) / remaining : 0;
   const stop = a.disposed?.date ? ym(a.disposed.date) : null;
+  /* Penurunan nilai (PSAK 48): nilai tercatat turun/naik mulai bulan berikutnya, penyusutan sisa masa manfaat dihitung ulang */
+  const imp = new Map(); for (const x of a.impairments || []) { const k = ymAdd(ym(x.date), 1); imp.set(k, (imp.get(k) || 0) + num(x.amount)); }
   let m = start;
-  while (remaining > 0 && book - salvage > 0.5) {
+  while (remaining > 0 && (book - salvage > 0.5 || imp.size)) {
     if (stop && m >= stop) break;
+    if (imp.has(m)) { book = round2(book - imp.get(m)); imp.delete(m); slMonthly = (book - salvage) / remaining; }
+    if (book - salvage <= 0.5) { if (!imp.size) break; m = ymAdd(m, 1); remaining--; continue; }
     let amt = a.method === 'ddb' ? book * 2 / life : slMonthly;
     if (remaining === 1 || book - amt < salvage) amt = book - salvage;
     amt = Math.round(amt);
@@ -147,6 +151,7 @@ function depPosted(assetId) {
   }
   return m;
 }
+const assetImpairTotal = a => round2((a.impairments || []).reduce((s, x) => s + num(x.amount), 0));
 function assetStatus(a) {
   const posted = depPosted(a.id);
   const postedTotal = round2([...posted.values()].reduce((s, v) => s + v, 0));
@@ -181,10 +186,12 @@ function depreciationOps(upto, alloc = numberAllocator()) {
 /* Jurnal pelepasan/penjualan aset */
 function disposalJournal(a, date, proceeds, proceedsAcct, alloc = numberAllocator(), extraDep = 0) {
   const st0 = assetStatus(a);
-  const st = { accum: round2(st0.accum + extraDep), book: round2(st0.book - extraDep) };
+  const impT = assetImpairTotal(a);
+  const st = { accum: round2(st0.accum + extraDep), book: round2(st0.book - extraDep - impT) };
   const gain = round2(num(proceeds) - st.book);
   const lines = [
     { acct: a.accumAcct, debit: st.accum, credit: 0, desc: 'Hapus akumulasi ' + a.name, assetId: a.id },
+    ...(impT && typeof sysAcct === 'function' && sysAcct('impair_acc') ? [{ acct: sysAcct('impair_acc').id, debit: impT, credit: 0, desc: 'Hapus akumulasi penurunan nilai ' + a.name, assetId: a.id }] : []),
     ...(num(proceeds) ? [{ acct: proceedsAcct, debit: num(proceeds), credit: 0, desc: 'Hasil penjualan ' + a.name, assetId: a.id }] : []),
     { acct: a.assetAcct, debit: 0, credit: num(a.cost), desc: 'Hapus harga perolehan ' + a.name, assetId: a.id },
   ];

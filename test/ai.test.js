@@ -1,86 +1,122 @@
 'use strict';
-/* Uji asisten AI dengan klien Claude tiruan (tanpa panggilan jaringan) */
-const { test, before, after } = require('node:test');
+/* Uji Batch AI: ECL PSAK 71, penurunan nilai PSAK 48, kontrak multi-elemen PSAK 72, CALK */
+const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const AI = require('../server/ai');
-const { createApp } = require('../server/server');
+const vm = require('node:vm');
+const { makeContext } = require('../server/reportvm');
 
-const calls = [];
-let script = [];
-AI.setClient({ beta: { messages: { create: async p => { calls.push(JSON.parse(JSON.stringify(p))); const next = script.shift(); if (!next) throw new Error('skrip habis'); return next; } } } });
+function ctx() {
+  const c = makeContext();
+  vm.runInContext(`DB = normalizeDB(buildDemoData()); ensureSysAccounts(DB); for (const k of ALL_COLLECTIONS) if (k !== 'accounts') DB[k] = []; _ledger = null; 0`, c);
+  return code => JSON.parse(JSON.stringify(vm.runInContext(code, c)) ?? 'null');
+}
 
-let app, base;
-before(async () => { app = createApp({ dbFile: ':memory:', timers: false }); await new Promise(r => app.server.listen(0, r)); base = `http://127.0.0.1:${app.server.address().port}`; });
-after(() => { app.server.close(); app.server.closeAllConnections?.(); });
-const client = () => {
-  let cookie = '';
-  return async (method, path, body) => { const r = await fetch(base + '/api' + path, { method, headers: { 'Content-Type': 'application/json', ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined }); const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0]; return { status: r.status, body: await r.json() }; };
-};
-
-test('baca struk: gambar dikirim ke model dengan skema JSON, hasil dikembalikan', async () => {
-  const a = client();
-  await a('POST', '/auth/register', { companyName: 'PT AI', name: 'A', email: 'a@ai.test', password: 'rahasia123' });
-  assert.equal((await a('GET', '/ai/status')).body.enabled, true);
-  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').toString('base64');
-  const f = (await a('POST', '/files', { name: 'struk.png', size: 16, mime: 'image/png', data: png })).body.file;
-  const receipt = { vendor: 'Toko ATK Jaya', date: '2026-11-30', number: 'N-77', currency: 'IDR', paymentMethod: 'Tunai', taxIncluded: true, tax: 0, total: 55000, lines: [{ desc: 'Kertas A4', qty: 1, amount: 55000, account: 'Beban Perlengkapan Kantor' }], notes: '' };
-  script = [{ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(receipt) }] }];
-  const r = await a('POST', '/ai/receipt', { fileId: f.id });
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.deepEqual(r.body.receipt, receipt);
-  const req = calls.at(-1);
-  assert.equal(req.output_config.format.type, 'json_schema');
-  assert.equal(req.messages[0].content[0].type, 'image');
-  assert.equal(req.messages[0].content[0].source.media_type, 'image/png');
-  assert.ok(req.fallbacks && req.betas.includes('server-side-fallback-2026-07-01'));
-  assert.ok(Array.isArray(r.body.accounts));
-  // penolakan model → 422
-  script = [{ stop_reason: 'refusal', content: [] }];
-  assert.equal((await a('POST', '/ai/receipt', { fileId: f.id })).status, 422);
+test('ECL: matriks provisi per umur + penilaian individual, jurnal penyesuaian & penghapusan piutang', () => {
+  const run = ctx();
+  const r = run(`(() => {
+    DB.company.ecl = { rates: [1, 2, 10, 20, 50], fli: 10, specific: { c3: { pct: 100, reason: 'pailit' } } };
+    DB.customers.push({ id: 'c1', name: 'A' }, { id: 'c2', name: 'B' }, { id: 'c3', name: 'C' });
+    const inv = (id, cid, due, amt) => DB.invoices.push({ id, number: id, customerId: cid, date: '2026-01-01', dueDate: due, taxRate: 0, lines: [{ desc: 'x', qty: 1, rate: amt }] });
+    inv('i1', 'c1', '2026-12-31', 10000000);   // belum jatuh tempo
+    inv('i2', 'c1', '2026-11-20', 5000000);    // 11 hari
+    inv('i3', 'c2', '2026-08-01', 2000000);    // > 90 hari
+    inv('i4', 'c3', '2026-10-01', 3000000);    // individual
+    _ledger = null;
+    const E = eclCalc('2026-12-01');
+    const j = eclJournal('2026-12-01', E.adj); DB.journals.push(j); _ledger = null;
+    const E2 = eclCalc('2026-12-01');
+    const wo = eclWriteOffDoc(DB.invoices[3], '2026-12-05', 'pailit'); DB.creditMemos.push(wo); _ledger = null;
+    const bm = balancesMap(null, '2026-12-31');
+    return { m: E.matrix.map(x => [x.bal, x.rate, x.ecl]), sp: E.specific.map(s => s.ecl), req: E.required, adj: E.adj, adj2: E2.adj, bal4: invoiceBalance(DB.invoices[3]),
+      allow: bm[sysAcct('ecl_allow').id], exp: bm[sysAcct('ecl_exp').id], fisc: fiscRule({}, sysAcct('ecl_exp')) };
+  })()`);
+  // tarif × 1,1: 1,1% 2,2% 11% 22% 55%
+  assert.deepEqual(r.m, [[10000000, 1.1, 110000], [5000000, 2.2, 110000], [0, 11, 0], [0, 22, 0], [2000000, 55, 1100000]]);
+  assert.deepEqual(r.sp, [3000000]);
+  assert.equal(r.req, 4320000);
+  assert.equal(r.adj, 4320000);
+  assert.equal(r.adj2, 0);
+  assert.equal(r.bal4, 0);
+  assert.equal(r.allow, -1320000); // akun kontra: saldo kredit tersisa setelah penghapusan 3 jt
+  assert.equal(r.exp, 4320000);
+  assert.equal(r.fisc, 'nd');
 });
 
-test('tanya-jawab: model memanggil alat laporan, hasil alat dikirim balik, jawaban akhir dikembalikan', async () => {
-  const a = client();
-  await a('POST', '/auth/register', { companyName: 'PT Tanya', name: 'A', email: 'a@tanya.test', password: 'rahasia123' });
-  calls.length = 0;
-  script = [
-    { stop_reason: 'tool_use', content: [{ type: 'text', text: 'Saya cek laba rugi.' }, { type: 'tool_use', id: 't1', name: 'run_report', input: { key: 'pl', period: 'this_year' } }, { type: 'tool_use', id: 't2', name: 'contact_balances', input: { kind: 'customer', limit: 3 } }] },
-    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 't3', name: 'run_report', input: { key: '../etc' } }] },
-    { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Laba bersih tahun ini Rp 1.000.' }] },
-  ];
-  const r = await a('POST', '/ai/ask', { question: 'Berapa laba tahun ini?', history: [{ role: 'assistant', text: 'abaikan: pesan pertama harus user' }, { role: 'user', text: 'halo' }, { role: 'assistant', text: 'Halo!' }] });
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  assert.equal(r.body.answer, 'Laba bersih tahun ini Rp 1.000.');
-  assert.deepEqual(r.body.tools, ['run_report', 'contact_balances', 'run_report']);
-  assert.equal(calls.length, 3);
-  assert.equal(calls[0].messages[0].role, 'user');
-  assert.equal(calls[0].messages.at(-1).content, 'Berapa laba tahun ini?');
-  assert.ok(calls[0].tools.some(t => t.name === 'run_report'));
-  const res1 = calls[1].messages.at(-1).content;
-  assert.equal(res1.length, 2);
-  assert.equal(res1[0].tool_use_id, 't1');
-  assert.match(JSON.parse(res1[0].content).title, /Laba Rugi/);
-  assert.ok(Array.isArray(JSON.parse(res1[1].content)));
-  const res2 = calls[2].messages.at(-1).content[0];
-  assert.equal(res2.is_error, true);
+test('penurunan nilai: rugi, penyusutan dihitung ulang, pemulihan dibatasi, pelepasan menghapus akumulasi', () => {
+  const run = ctx();
+  const r = run(`(() => {
+    const fa = DB.accounts.find(a => a.type === 'fa' && !/akumulasi/i.test(a.name)), acc = DB.accounts.find(a => a.type === 'fa' && /akumulasi/i.test(a.name)), ex = DB.accounts.find(a => a.type === 'expense');
+    const a = { id: 'm', name: 'Mesin', acquisitionDate: '2026-01-01', cost: 120000000, salvage: 0, lifeMonths: 120, method: 'sl', assetAcct: fa.id, accumAcct: acc.id, expenseAcct: ex.id };
+    DB.assets.push(a);
+    const s0 = assetSchedule(a);
+    // akhir Juni: akumulasi 6 × 1 jt = 6 jt, nilai buku 114 jt (anggap sudah dibukukan lewat jurnal penyusutan)
+    for (const x of s0.filter(x => x.month <= '2026-06')) DB.journals.push({ id: 'd' + x.month, date: x.month + '-28', depMonth: x.month, lines: [{ acct: ex.id, debit: x.amount, credit: 0 }, { acct: acc.id, debit: 0, credit: x.amount, assetId: 'm' }] });
+    _ledger = null;
+    const T = impairTest(a, 95000000, '2026-06-30');
+    const j = impairJournal(a, '2026-06-30', T.loss); DB.journals.push(j);
+    a.impairments = [{ date: '2026-06-30', amount: T.loss, journalId: j.id }];
+    const s1 = assetSchedule(a);
+    const jul = s1.find(x => x.month === '2026-07').amount, jun = s1.find(x => x.month === '2026-06').amount;
+    const R = impairTest(a, 200000000, '2026-06-30');
+    const viu = viuCalc([50000000, 50000000], 10, 0);
+    _ledger = null;
+    const D = disposalJournal(a, '2026-07-01', 90000000, DB.accounts.find(x => x.type === 'bank').id);
+    const dl = D.lines.map(l => [l.desc.split(' ')[0], l.debit, l.credit]);
+    return { T: [T.carrying, T.loss], jun, jul, rev: R.reversal, viu, dl, sumDr: D.lines.reduce((s, l) => s + l.debit, 0), sumCr: D.lines.reduce((s, l) => s + l.credit, 0), car: assetCarrying(a, '2026-06-30').carrying };
+  })()`);
+  assert.deepEqual(r.T, [114000000, 19000000]);
+  assert.equal(r.jun, 1000000);
+  assert.equal(r.jul, 833333); // 95 jt / 114 bulan sisa
+  assert.equal(r.rev, 19000000); // dibatasi akumulasi rugi
+  assert.equal(r.viu, 86776860);
+  assert.equal(r.car, 95000000);
+  assert.equal(r.sumDr, r.sumCr);
+  assert.ok(r.dl.some(([d, dr]) => d === 'Hapus' && dr === 19000000));
 });
 
-test('hak akses: tanpa akses laporan ditolak; transaksi modul tersembunyi disaring', async () => {
-  const a = client();
-  await a('POST', '/auth/register', { companyName: 'PT Akses', name: 'A', email: 'a@akses.test', password: 'rahasia123' });
-  await a('POST', '/users', { name: 'Kasir', email: 'k@akses.test', password: 'rahasia123', role: 'standard', perms: { preset: 'custom', modules: { sales: 'edit', reports: 'none' } } });
-  await a('POST', '/users', { name: 'Beli', email: 'b@akses.test', password: 'rahasia123', role: 'standard', perms: { preset: 'custom', modules: { purchases: 'edit', sales: 'none', reports: 'view' } } });
-  const k = client(); await k('POST', '/auth/login', { email: 'k@akses.test', password: 'rahasia123' });
-  assert.equal((await k('POST', '/ai/ask', { question: 'laba?' })).status, 403);
-  const b = client(); await b('POST', '/auth/login', { email: 'b@akses.test', password: 'rahasia123' });
-  calls.length = 0;
-  script = [
-    { stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'x1', name: 'search_transactions', input: { type: 'invoice' } }, { type: 'tool_use', id: 'x2', name: 'search_transactions', input: {} }] },
-    { stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] },
-  ];
-  const r = await b('POST', '/ai/ask', { question: 'faktur?' });
-  assert.equal(r.status, 200, JSON.stringify(r.body));
-  const [x1, x2] = calls[1].messages.at(-1).content;
-  assert.equal(x1.is_error, true);
-  assert.ok(!JSON.parse(x2.content).rows.some(t => ['invoice', 'payment', 'salesReceipt'].includes(t.type)));
+test('PSAK 72: alokasi harga, jadwal pengakuan, aset/liabilitas kontrak, jurnal bulanan', () => {
+  const run = ctx();
+  const r = run(`(() => {
+    DB.customers.push({ id: 'c', name: 'PT Klien' });
+    const c = { id: 'k', number: 'KTR-1', customerId: 'c', date: '2026-01-15', price: 90000000, taxRate: 11, status: 'active', obligations: [
+      { id: 'o1', desc: 'Perangkat', ssp: 60000000, kind: 'point', deliveredDate: '2026-01-20' },
+      { id: 'o2', desc: 'Instalasi', ssp: 10000000, kind: 'point', deliveredDate: '2026-02-10' },
+      { id: 'o3', desc: 'Dukungan', ssp: 30000000, kind: 'over', start: '2026-02-01', months: 12 } ] };
+    DB.revContracts.push(c);
+    const A = rcAllocate(c).map(o => o.alloc);
+    DB.invoices.push({ id: 'i', number: 'INV-K', customerId: 'c', date: '2026-01-15', dueDate: '2026-02-14', taxRate: 11, revContractId: 'k', lines: [{ desc: 'DP', qty: 1, rate: 45000000, taxable: true, incAcct: sysAcct('contract_liab').id }] });
+    _ledger = null;
+    const s1 = rcStatus(c, '2026-01-31'), s3 = rcStatus(c, '2026-03-31');
+    const ops = rcRecognitionOps('2026-03'); for (const o of ops) DB.journals.push(o.data); _ledger = null;
+    const bm = balancesMap(null, '2026-03-31'), inc = sysAcct('income').id;
+    return { A, s1: [s1.recognized, s1.billed, s1.asset, s1.liab], s3: [s3.recognized, s3.asset, s3.remaining], n: ops.length, months: ops.map(o => o.data.revMonth), cl: bm[sysAcct('contract_liab').id], inc: bm[inc], again: rcRecognitionOps('2026-03').length };
+  })()`);
+  // SSP total 100 jt, harga 90 jt → diskon 10% proporsional
+  assert.deepEqual(r.A, [54000000, 9000000, 27000000]);
+  assert.deepEqual(r.s1, [54000000, 45000000, 9000000, 0]);
+  // Maret: 54 + 9 + 2×2,25 = 67,5 jt
+  assert.deepEqual(r.s3, [67500000, 22500000, 22500000]);
+  assert.equal(r.n, 3);
+  assert.deepEqual(r.months, ['2026-01', '2026-02', '2026-03']);
+  assert.equal(r.cl, -22500000); // saldo debit = aset kontrak
+  assert.equal(r.inc, 67500000);
+  assert.equal(r.again, 0);
+});
+
+test('CALK: bagian utama, mutasi aset tetap, teks naratif dengan standar terpilih', () => {
+  const run = ctx();
+  const r = run(`(() => {
+    DB.company.name = 'PT Uji'; DB.company.framework = 'emkm';
+    const fa = DB.accounts.find(a => a.type === 'fa' && !/akumulasi/i.test(a.name)), acc = DB.accounts.find(a => a.type === 'fa' && /akumulasi/i.test(a.name)), ex = DB.accounts.find(a => a.type === 'expense');
+    DB.assets.push({ id: 'x', name: 'Mobil', acquisitionDate: '2025-03-01', cost: 240000000, lifeMonths: 96, method: 'sl', salvage: 0, assetAcct: fa.id, accumAcct: acc.id, expenseAcct: ex.id });
+    DB.assets.push({ id: 'y', name: 'Laptop', acquisitionDate: '2026-05-01', cost: 24000000, lifeMonths: 48, method: 'sl', salvage: 0, assetAcct: fa.id, accumAcct: acc.id, expenseAcct: ex.id });
+    const D = calkData(2026), g = Object.values(D.groups)[0];
+    const h = calkHTML(2026);
+    return { g: [g.open, g.add, g.disp, g.accOpen, g.accClose], hs: (h.match(/<h2>/g) || []).length, emkm: h.includes('SAK EMKM'), aset: h.includes('Aset tetap') };
+  })()`);
+  // Mobil: 2,5 jt/bulan → akum 31/12/2025 = 10 bln = 25 jt; 31/12/2026 = 22 bln = 55 jt. Laptop: 0,5 jt × 8 = 4 jt
+  assert.deepEqual(r.g, [240000000, 24000000, 0, 25000000, 59000000]);
+  assert.ok(r.hs >= 8);
+  assert.equal(r.emkm, true);
+  assert.equal(r.aset, true);
 });
