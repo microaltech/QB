@@ -220,6 +220,21 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Kontrol kualitas** | Barang wajib QC, inspeksi penerimaan & produksi dengan kode cacat, terima sebagian, karantina di gudang QC, retur ke pemasok (kredit pemasok) atau pemusnahan, tingkat cacat/PPM per pemasok |
 | **Arsip dokumen** | Indeks semua lampiran transaksi + dokumen legal/perizinan, pencarian & filter, masa simpan 10 tahun (UU KUP), dokumen permanen, transaksi tanpa bukti, izin yang akan berakhir |
 | **Travel, umrah & haji** | Paket dengan kuota, harga per tipe kamar & anggaran biaya, jamaah & dokumen/paspor, cicilan s.d. H-30, uang muka peserta, pengakuan pendapatan saat pulang, manifest Excel, PPN besaran tertentu paket wisata |
+| **PSAK 24 imbalan kerja** | Kewajiban imbalan pasti metode *projected unit credit* (pensiun UU Cipta Kerja), asumsi diskonto/kenaikan gaji/turnover, penilaian pertama ke saldo laba, berikutnya biaya jasa kini & bunga ke laba rugi, pengukuran kembali ke OCI |
+| **Revaluasi aset (PSAK 16)** | Nilai wajar penilai (KJPP), surplus revaluasi ke OCI atau pemulihan rugi ke laba rugi, penyusutan dari nilai revaluasian, transfer surplus ke saldo laba, pelepasan |
+| **Aset takberwujud & kapitalisasi bunga** | Proyek pengembangan (PSAK 19) dari biaya bertanda proyek, kapitalisasi biaya pinjaman spesifik & umum (PSAK 26) dengan batas, penyelesaian menjadi aset takberwujud/aset tetap |
+| **Laporan SAK** | Laporan segmen (uji 10% & 75%, per lokasi/proyek), laba per saham dasar dengan rata-rata tertimbang saham, arus kas metode langsung |
+| **Proyek pemerintah & WAPU** | Kontrak LPSE/e-katalog/pengadaan langsung, tagihan termin, pencairan SP2D dengan PPN dipungut & PPh 22/23/4(2) dipotong bendahara, faktur kode 02/03 di Coretax, PPN dipungut dikurangkan di SPT Masa PPN |
+| **PPh Pasal 15** | Pelayaran dalam negeri 1,2%, pelayaran/penerbangan luar negeri 2,64%, penerbangan dalam negeri 1,8% dari peredaran bruto, kredit potongan pencarter, jurnal per masa |
+| **Insentif pajak** | Super deduction vokasi (s.d. 200%) & litbang (s.d. 300%), tax allowance 5%/tahun × 6 tahun, langsung menjadi koreksi fiskal negatif SPT 1771 |
+| **LKPM** | Realisasi investasi triwulan per kategori (tanah, bangunan, mesin, lain-lain, modal kerja) vs rencana, sumber pembiayaan, TKI/TKA, penjualan & ekspor, batas lapor |
+| **Anjak piutang & SCF** | Factoring tanpa regres (piutang dihentikan, retensi) & dengan regres (utang berjaminan), biaya efektif tahunan, SCF pemasok; SCF pembeli: bank melunasi tagihan, utang SCF dilunasi saat jatuh tempo |
+| **Cash pooling** | Zero/target balancing rekening anggota ke rekening induk, saldo afiliasi grup sebagai pinjaman antar-perusahaan, bunga dari saldo harian rata-rata |
+| **Ruang data investor** | Tautan rahasia `/dr/…` dengan persetujuan kerahasiaan (NDA), laporan dihitung langsung dari buku besar untuk periode terpilih, dokumen dari arsip, watermark, log akses per IP, masa berlaku & pencabutan |
+| **Konveksi & garmen** | Pesanan matriks warna × ukuran (tambahan harga ukuran besar), mode FOB/CMT/maklon, kebutuhan bahan, estimasi HPP per potong, tahapan potong–jahit–finishing–QC–packing, HPP aktual |
+| **Laundry, salon & spa** | Katalog layanan, booking per terapis/kapster, papan status cucian kiloan, paket member per sesi (pendapatan diterima di muka), komisi terapis bulanan |
+| **SPBU** | Tangki & nozzle, laporan shift dari totalisator, setoran tunai & non-tunai, selisih operator, penerimaan BBM, dipping vs stok buku dengan toleransi susut, HPP rata-rata, jurnal otomatis |
+| **Percetakan** | Kalkulator offset (up per lembar, inschiet, plano, plat, ongkos cetak per 1.000, finishing) & banner per m², penawaran → produksi, DP & pelunasan, HPP aktual vs estimasi |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -269,7 +284,11 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       [AL: rekrutmen, KPI, hotel, klinik, pertanian], industry4 [AM: kontraktor,
                       developer], logistics [AN: armada, kanvas, picking], groupfin [AO: konsolidasi
                       lanjutan, derivatif, restitusi PPN, SPT OP], service & travel [AP: helpdesk, QC,
-                      arsip, travel/umrah])
+                      arsip, travel/umrah], sakadv [AQ: PSAK 24, revaluasi, pengembangan, segmen/EPS/
+                      arus kas langsung], govtax [AR: pemerintah/WAPU, PPh 15, insentif, LKPM],
+                      finance4 [AS: anjak piutang, SCF, cash pooling, ruang data], industry5 [AT:
+                      konveksi, laundry/salon, SPBU, percetakan])
+server/dataroom.js    ruang data investor (tautan /dr/:token)
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
 ```
@@ -412,3 +431,18 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **QC**: satu inspeksi per baris penerimaan/produksi; retur membuat kredit pemasok dengan harga perolehan baris penerimaan.
 - **Arsip**: lampiran tetap disimpan di dokumen asalnya; pemusnahan dokumen setelah masa simpan dilakukan manual.
 - **Travel**: pendapatan diakui saat kepulangan sebesar yang telah ditagih; biaya paket perlu ditandai proyek paket dan memakai akun Biaya Paket Dibayar di Muka agar ikut dibebankan saat pengakuan.
+- **PSAK 24**: perhitungan aktuaria disederhanakan (tanpa tabel mortalita, manfaat pensiun saja); untuk laporan audit tetap gunakan laporan aktuaris independen dan masukkan hasilnya.
+- **Revaluasi**: diterapkan per aset (bukan per kelompok aset sejenis seperti diwajibkan PSAK 16); pajak tangguhan atas surplus revaluasi belum dibentuk otomatis.
+- **Kapitalisasi bunga**: tingkat kapitalisasi umum diambil dari jurnal bunga pinjaman bertanda pinjaman; penghasilan investasi sementara dari dana pinjaman spesifik diisi manual.
+- **WAPU**: bukti pungut/potong dari bendahara disimpan sebagai lampiran pembayaran; PPh 22 bendahara 1,5% bawaan dapat diubah per kontrak.
+- **PPh 15** memakai tarif efektif atas seluruh pendapatan akun terpilih; pemisahan pendapatan carter vs non-carter dilakukan lewat pemilihan akun.
+- **Insentif pajak**: kelayakan fasilitas (notifikasi OSS, persyaratan PMK) tidak diverifikasi; tambahan pengurangan dihitung dari biaya bertanda proyek atau diisi manual.
+- **LKPM**: kategori investasi ditebak dari nama akun aset tetap; jumlah TKA dari karyawan yang ditandai di profil LKPM; laporan diunggah manual di OSS.
+- **Anjak piutang**: pembelian kembali faktur gagal bayar pada skema regres dicatat manual; faktur valuta asing belum dapat dialihkan.
+- **Cash pooling**: sapu kas afiliasi diisi dari rekening koran (tidak ada koneksi host-to-host); PPh 23 atas bunga antar-perusahaan dicatat saat pembayaran.
+- **Ruang data** memerlukan mode server; laporan dihitung saat dibuka (bukan snapshot); dokumen dari mode lokal (tersimpan di peramban) tidak dapat dibagikan.
+- **Konveksi**: HPP aktual = biaya bertanda proyek pesanan dibagi potong lolos packing; persediaan bahan per pesanan tidak dilacak per gulungan.
+- **Salon & laundry**: paket member dijual tunai tanpa PPN secara bawaan (jasa salon/spa dapat menjadi objek PBJT daerah — gunakan modul PBJT bila relevan); breakage sesi kedaluwarsa dicatat manual.
+- **SPBU**: harga per liter per shift diambil dari pengaturan saat laporan dibuat; perlakuan PPN BBM mengikuti ketentuan pemasok dan tidak dihitung terpisah.
+- **Percetakan**: jumlah plat buku memakai pendekatan per katern; harga kertas per plano & ongkos cetak diisi pengguna sesuai mesin.
+- **Perbaikan**: rute developer properti dipindah ke `#/realestate` karena bentrok dengan halaman Developer API di Pengaturan; fungsi `stockMoves` ganda yang membuat laporan Kartu Stok kosong telah diganti nama.
