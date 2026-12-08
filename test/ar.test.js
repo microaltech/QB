@@ -28,7 +28,7 @@ test('WAPU: faktur ke pemungut, SP2D dengan PPN dipungut & PPh 22, SPT Masa PPN 
     const i = DB.invoices.find(x => x.govId === 'k1'), sp = sp2dSplit(i, g);
     put(sp2dOps(i, g, { no: 'SP2D-9', date: '2026-04-05', depositAcct: bank, ppn: sp.ppn, pph: sp.pph }));
     const mar = ppnMasaYear(2026).find(m => m.m === 3) || ppnMasaYear(2026)[2];
-    const ct = (coretaxXML('2026-03-01', '2026-03-31').xml.match(/<TrxCode>\d+</g) || []).join(',');
+    const ct = (coretaxXML('2026-03-01', '2026-03-31').xml.match(/<TrxCode>[0-9]+</g) || []).join(',');
     return { ct, sp, bal: invoiceBalance(i), st: govStatus(g), wapu: wapuPpn('2026-03-01', '2026-03-31'), bank: abal(bank), pph22: bal('pph22_prepaid'), tax: bal('tax'), ar: round2(sum(DB.invoices, x => invoiceBalance(x))), mar: { wapu: mar.wapu, net: mar.net } };
   })()`);
   assert.deepEqual([r.sp.bal, r.sp.ppn, r.sp.pph, r.sp.net], [111000000, 11000000, 1500000, 98500000]);
