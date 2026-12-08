@@ -8,7 +8,7 @@
    ========================================================= */
 Object.assign(IND_MODS, {
   construct: ['Kontraktor', 'RAB & anggaran biaya per item, opname progres, tagihan termin dengan potongan uang muka & retensi, PPh 4(2) final jasa konstruksi.', '#/construct'],
-  developer: ['Developer properti', 'Unit/kavling, pemesanan dengan jadwal bayar atau KPR, uang muka penjualan, serah terima & HPP unit, PPh final pengalihan 2,5%/1%, simulasi BPHTB.', '#/developer'],
+  developer: ['Developer properti', 'Unit/kavling, pemesanan dengan jadwal bayar atau KPR, uang muka penjualan, serah terima & HPP unit, PPh final pengalihan 2,5%/1%, simulasi BPHTB.', '#/realestate'],
 });
 Object.assign(IND_ACCTS, {
   construct: [['1-1180', 'Piutang Retensi', 'oca', 'ret_recv'], ['2-2780', 'Uang Muka Proyek Diterima', 'ocl', 'cons_dp'], ['4-5000', 'Pendapatan Jasa Konstruksi', 'income', 'cons_rev'], ['8-8210', 'Beban PPh Final Jasa Konstruksi', 'oe', 'pph_cons']],
@@ -195,11 +195,11 @@ function paymentsFor(type, id) {
   for (const p of DB.payments) for (const a of p.applied || []) if (a.docId === id) out.push({ date: p.date, amount: num(a.amount) + num(a.pph) });
   return out;
 }
-function pageDeveloper(params) {
-  const head = pageHead('Developer Properti', '', 'Unit/kavling per blok, pemesanan dengan jadwal bayar (tunai bertahap atau KPR), uang muka penjualan, serah terima dengan pengakuan pendapatan & HPP, dan PPh final pengalihan.') + indTabs('#/developer');
+function pageRealEstate(params) {
+  const head = pageHead('Developer Properti', '', 'Unit/kavling per blok, pemesanan dengan jadwal bayar (tunai bertahap atau KPR), uang muka penjualan, serah terima dengan pengakuan pendapatan & HPP, dan PPh final pengalihan.') + indTabs('#/realestate');
   if (!indOn('developer')) return head + indGate('developer');
   const v = ['units', 'sales', 'pph'].includes(params.v) ? params.v : 'units', w = can('write');
-  const seg = `<nav class="seg">${[['units', 'Unit'], ['sales', 'Penjualan'], ['pph', 'PPh final']].map(([k, l]) => `<a href="#/developer?v=${k}" class="${v === k ? 'active' : ''}">${l}</a>`).join('')}</nav>`;
+  const seg = `<nav class="seg">${[['units', 'Unit'], ['sales', 'Penjualan'], ['pph', 'PPh final']].map(([k, l]) => `<a href="#/realestate?v=${k}" class="${v === k ? 'active' : ''}">${l}</a>`).join('')}</nav>`;
   if (v === 'pph') {
     const y = +(params.y || todayISO().slice(0, 4)), M = Array.from({ length: 12 }, (_, i) => `${y}-${String(i + 1).padStart(2, '0')}`).map(p => [p, devPphMonth(p)]);
     return head + seg + dataTable([{ h: 'Masa', f: ([p]) => periodName(p) }, { h: 'Pembayaran diterima (DPP)', cls: 'num', f: ([, r]) => money(sum(r.rows, x => x.base)) }, { h: 'PPh final', cls: 'num', f: ([, r]) => money(r.total) }, { h: 'Jatuh tempo', f: ([p]) => fmtDate(dayOfNext(p, 15)) },

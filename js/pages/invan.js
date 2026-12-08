@@ -10,7 +10,7 @@ SYS_ACCOUNTS.push(
   ['a6970', '6-6970', 'Beban Garansi', 'expense', 'warranty_exp'],
 );
 /* Mutasi stok bertanggal (searah dengan stockMap) */
-function stockMoves() {
+function stockMovesAll() {
   const out = [], start = DB.company.startDate || ledger().reduce((m, x) => (!m || x.date < m ? x.date : m), '') || todayISO();
   const mv = (itemId, date, qty, kind, doc) => { const it = getItem(itemId); if (it && it.type === 'inventory' && qty) out.push({ itemId, date, qty: round2(qty), kind, doc }); };
   for (const it of DB.items) if (it.type === 'inventory' && num(it.qtyStart)) mv(it.id, start, num(it.qtyStart), 'start');
@@ -24,7 +24,7 @@ function stockMoves() {
 }
 const USE_KINDS = new Set(['sale', 'use']);
 const invItems = () => DB.items.filter(i => i.type === 'inventory' && i.active !== false);
-function usageByItem(from, to, M = stockMoves()) {
+function usageByItem(from, to, M = stockMovesAll()) {
   const m = new Map();
   for (const x of M) if (USE_KINDS.has(x.kind) && x.qty < 0 && x.date >= from && x.date <= to) m.set(x.itemId, round2((m.get(x.itemId) || 0) - x.qty));
   return m;
@@ -39,7 +39,7 @@ function abcAnalysis(asOf = todayISO(), { a = 80, b = 95 } = {}) {
 }
 /* Umur stok: stok yang ada dianggap berasal dari penerimaan terbaru (FIFO keluar) */
 const AGE_BUCKETS = [[30, '0–30'], [90, '31–90'], [180, '91–180'], [365, '181–365'], [Infinity, '> 365']];
-function stockAging(asOf = todayISO(), M = stockMoves()) {
+function stockAging(asOf = todayISO(), M = stockMovesAll()) {
   return invItems().map(it => {
     let left = Math.max(0, qtyOnHand(it)); const b = AGE_BUCKETS.map(() => 0), ins = M.filter(x => x.itemId === it.id && x.qty > 0 && x.date <= asOf).reverse();
     let oldest = null, oldestStart = false;
@@ -50,7 +50,7 @@ function stockAging(asOf = todayISO(), M = stockMoves()) {
   }).filter(r => r.qty > 0);
 }
 /* Barang lambat / mati */
-function slowMoving(asOf = todayISO(), days = 90, M = stockMoves()) {
+function slowMoving(asOf = todayISO(), days = 90, M = stockMovesAll()) {
   const last = new Map(), u90 = usageByItem(addDays(asOf, -89), asOf, M);
   for (const x of M) if (USE_KINDS.has(x.kind) && x.qty < 0 && x.date <= asOf) last.set(x.itemId, x.date);
   return invItems().map(it => {
@@ -67,7 +67,7 @@ function measuredLeadTime(itemId) {
   return xs.length ? Math.max(1, Math.round(sum(xs, x => x) / xs.length)) : null;
 }
 const Z_SL = { 90: 1.28, 95: 1.65, 98: 2.05, 99: 2.33 };
-function reorderPlan(asOf = todayISO(), { sl = 95, lookback = 90, review = 30 } = {}, M = stockMoves()) {
+function reorderPlan(asOf = todayISO(), { sl = 95, lookback = 90, review = 30 } = {}, M = stockMovesAll()) {
   const z = Z_SL[sl] || 1.65, from = addDays(asOf, -(lookback - 1)), onPO = new Map();
   for (const po of DB.purchaseOrders) {
     if (po.status === 'closed') continue;
@@ -94,7 +94,7 @@ function reorderPOOps(rows, alloc = numberAllocator()) {
 }
 
 function pageInvAnalysis(params) {
-  const v = params.v || 'abc', T = params.asOf || todayISO(), w = can('write'), M = stockMoves();
+  const v = params.v || 'abc', T = params.asOf || todayISO(), w = can('write'), M = stockMovesAll();
   const seg = `<nav class="seg">${[['abc', 'ABC'], ['aging', 'Umur stok'], ['slow', 'Lambat & mati'], ['reorder', 'Titik pesan ulang']].map(([k, l]) => `<a href="#/inv-analysis?v=${k}" class="${v === k ? 'active' : ''}">${l}</a>`).join('')}</nav>`;
   const head = pageHead('Analisis Persediaan', `<button class="btn" data-ia-xlsx="${v}">${icon('download', 16)} Excel</button>`, 'Fokuskan pengendalian pada barang bernilai tinggi, temukan stok yang menua atau mati, dan tetapkan titik pesan ulang dari pola pemakaian.') + tabs(INV_TABS, '#/inv-analysis') + seg;
   if (v === 'aging') {
