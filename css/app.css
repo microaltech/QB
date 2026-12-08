@@ -798,3 +798,10 @@ tr.strike td { text-decoration: line-through; }
 .calk-doc h1 { font-size: 18px; text-align: center; margin: 2px 0; } .calk-doc h2 { font-size: 15px; margin-top: 18px; } .calk-doc .c { text-align: center; color: var(--muted, #667); }
 .calk-t { border-collapse: collapse; width: 100%; margin: 6px 0 10px; font-size: 13px; } .calk-t th, .calk-t td { border-bottom: 1px solid var(--border-soft, #eee); padding: 4px 8px; text-align: left; } .calk-t .num { text-align: right; }
 @media print { body.calk-print #main > :not(.calk-doc) { display: none !important; } body.calk-print .calk-doc { border: 0; padding: 0; } }
+
+/* ---------- Batch AL: hotel, klinik ---------- */
+.room-card { display: flex; flex-direction: column; gap: 6px; }
+.hotel-grid td, .hotel-grid th { padding: 4px 6px; min-width: 44px; }
+.hotel-grid td.occ { background: color-mix(in srgb, var(--brand) 18%, transparent); }
+.hotel-grid td.occ.st-in { background: color-mix(in srgb, var(--brand) 40%, transparent); }
+.hotel-grid td.occ.st-out { background: var(--bg); color: var(--muted); }
