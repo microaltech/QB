@@ -190,6 +190,23 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Restoran & kafe** | Denah meja, pesanan per meja dengan catatan dapur, layar dapur (KDS) dengan penanda terlambat, pindah meja, pisah tagihan per menu atau bagi rata, service charge + PBJT/PPN, riwayat pesanan |
 | **Sekolah & kursus** | Siswa per kelas dengan wali sebagai pelanggan, jenis biaya bulanan/tahunan/sekali, beasiswa persen/nominal, tagihan bulanan otomatis (bebas PPN), tunggakan per kelas, naik kelas & kelulusan |
 | **Waralaba (franchisor)** | Outlet terwaralaba, laporan penjualan bulanan, tagihan royalti (dengan royalti minimum) & dana pemasaran otomatis, outlet yang belum melapor, peringkat & pertumbuhan outlet |
+| **Cadangan kerugian kredit (PSAK 71)** | Matriks provisi per umur piutang dengan penyesuaian ke depan, penilaian individual, jurnal penyesuaian cadangan, penghapusan piutang |
+| **Penurunan nilai aset (PSAK 48)** | Indikasi penurunan nilai, uji nilai wajar − biaya pelepasan vs nilai pakai (DCF), rugi & pemulihan, penyusutan dihitung ulang |
+| **Kontrak multi-elemen (PSAK 72)** | Alokasi harga ke kewajiban pelaksanaan berdasarkan harga jual berdiri sendiri, pengakuan sekaligus/sepanjang waktu, aset & liabilitas kontrak |
+| **Generator CALK** | Draf catatan atas laporan keuangan dari data buku (kebijakan, rincian akun, aset tetap, umur piutang, pinjaman, pihak berelasi), unduh .doc |
+| **Ekuitas & pemegang saham** | Daftar pemegang saham, setoran modal dengan agio, pengalihan saham, laporan perubahan ekuitas |
+| **Dividen** | Alokasi per kepemilikan, PPh final 10% OP (atau 0% bila diinvestasikan kembali), badan dalam negeri dikecualikan, PPh 26 dengan tarif P3B; pembayaran & daftar bukti potong |
+| **Thin capitalization** | DER rata-rata bulanan (PMK 169/2015), biaya bunga yang tidak dapat dikurangkan ke koreksi fiskal |
+| **Portofolio investasi** | Saham, obligasi, reksa dana: biaya rata-rata, harga pasar, nilai wajar FVPL/FVOCI, reklasifikasi OCI saat jual, dividen & kupon |
+| **PPh 26 & P3B** | Data SKD/DGT lawan transaksi luar negeri, tarif P3B otomatis di tagihan, peringatan SKD kedaluwarsa, draf e-Bupot 26 |
+| **Natura (PMK 66/2023)** | Batas pengecualian per jenis, bagian kena pajak masuk bruto PPh 21 di proses gaji, natura bukan pegawai ke koreksi fiskal |
+| **PPN KMS** | Kegiatan membangun sendiri ≥200 m²: PPN per bulan dari biaya proyek, jurnal kapitalisasi, tenggat di kalender pajak |
+| **PBB & pajak kendaraan** | Objek PBB/PKB/STNK, jatuh tempo tahunan, pembayaran & jurnal beban, impor kendaraan dari aset tetap, tampil di kalender pajak |
+| **Rekrutmen** | Lowongan, pipeline pelamar per tahap, rekrut menjadi karyawan dengan checklist onboarding, corong seleksi & sumber pelamar |
+| **KPI & bonus** | Indikator berbobot (naik/turun), skor dibatasi, peringkat A–E, simulasi bonus dari anggaran, bonus terisi otomatis di proses gaji |
+| **Hotel & penginapan** | Kamar & status kebersihan, reservasi tanpa bentrok, kalender 14 hari, night audit, folio, check-out ke faktur PBJT, okupansi/ADR/RevPAR |
+| **Klinik & apotek** | Pasien & kunjungan (diagnosis ICD-10), resep dengan stok per lot FEFO, peringatan alergi, tagihan jasa medis bebas PPN, obat hampir kedaluwarsa |
+| **Pertanian & peternakan (PSAK 69)** | Siklus tanam/ternak, biaya dikapitalisasi ke aset biologis, mutasi populasi, nilai wajar − biaya menjual, panen ke persediaan, biaya per unit |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -233,7 +250,10 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       crm [U], treasury [V], taxforms [W], audit [X: audit, otomatisasi, PDP],
                       cloudbk, rental, forecast [Y], coop/property/donors [Z], taxadv [AE: pajak tangguhan,
                       PBJT, TP], trade [AF: PIB/PEB, BG & L/C], control [AG: SoD, pemasok, perjanjian,
-                      asuransi], industry2 [AH: restoran, sekolah, waralaba])
+                      asuransi], industry2 [AH: restoran, sekolah, waralaba],
+                      stdacct [AI: ECL, impairment, PSAK 72, CALK], equity [AJ: ekuitas, dividen,
+                      thin cap, investasi], taxintl [AK: PPh 26, natura, KMS, PBB/PKB], hr3 & industry3
+                      [AL: rekrutmen, KPI, hotel, klinik, pertanian])
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
 ```
@@ -351,3 +371,16 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Restoran**: bagi rata membagi qty tiap menu (pecahan) sehingga stok berkurang proporsional; struk dicetak per pembayaran. Layar dapur memuat ulang tiap 15 detik (bukan push real-time).
 - **Sekolah**: tagihan dibuat tanpa PPN (jasa pendidikan); beasiswa dicatat sebagai potongan pendapatan. Dana BOS/hibah dicatat terpisah.
 - **Waralaba**: royalti & dana pemasaran dikenai PPN; PPh 23 15% yang dipotong terwaralaba dicatat saat pembayaran diterima. Dana pemasaran dicatat sebagai kewajiban.
+- **ECL** memakai tarif rugi historis/manual per umur; penghapusan piutang hanya dapat dibiayakan secara fiskal bila memenuhi Pasal 6(1)h UU PPh — cadangan & rugi penurunan nilai otomatis dikoreksi positif.
+- **PSAK 72** disederhanakan: pengakuan bulanan garis lurus untuk kewajiban sepanjang waktu; komponen pembiayaan signifikan & imbalan variabel tidak dimodelkan.
+- **CALK** hanya draf; kebijakan akuntansi dan pengungkapan wajib tetap ditelaah akuntan.
+- **Dividen**: syarat investasi kembali untuk OP (PMK 18/2021) tidak diverifikasi otomatis; pengalihan saham hanya dicatat sebagai daftar pemegang saham (bukan jurnal).
+- **Thin cap**: DER dari saldo akhir bulan rata-rata; utang usaha tanpa bunga sebaiknya tidak dipilih sebagai akun utang.
+- **Investasi**: harga pasar diisi manual (tidak ada feed bursa); PPh final transaksi saham dicatat sebagai biaya transaksi.
+- **PPh 26**: tarif P3B diisi pengguna per negara dan jenis penghasilan — tidak ada tabel P3B bawaan; draf e-Bupot bukan format unggah resmi.
+- **Natura**: batas pengecualian sesuai PMK 66/2023 (bingkisan hari raya Rp3 jt/tahun, olahraga Rp1,5 jt/tahun, tempat tinggal Rp2 jt/bulan); proses ulang gaji bila natura dicatat setelah gaji diproses.
+- **PPN KMS** memakai tarif efektif yang dapat diubah (bawaan 2,2%); periksa ketentuan tarif PPN terbaru.
+- **KPI**: bonus dibagi proporsional terhadap pool; pembulatan ditanggung karyawan terakhir yang menerima bonus.
+- **Hotel**: tarif kamar per reservasi (tanpa tarif dinamis/musim); check-out lebih awal membatalkan malam yang belum dilewati; deposit tamu dicatat lewat uang muka penjualan.
+- **Klinik** bukan sistem rekam medis elektronik (tidak terhubung SATUSEHAT/BPJS); obat dikenai PPN 0% secara bawaan (`company.clinic.drugTax`).
+- **Pertanian**: nilai wajar diukur manual per siklus; tanaman produktif (sawit, karet) dicatat sebagai aset tetap, bukan aset biologis.
