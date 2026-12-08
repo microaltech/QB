@@ -127,6 +127,8 @@ function assetSchedule(a) {
   const stop = a.disposed?.date ? ym(a.disposed.date) : null;
   /* Penurunan nilai (PSAK 48): nilai tercatat turun/naik mulai bulan berikutnya, penyusutan sisa masa manfaat dihitung ulang */
   const imp = new Map(); for (const x of a.impairments || []) { const k = ymAdd(ym(x.date), 1); imp.set(k, (imp.get(k) || 0) + num(x.amount)); }
+  /* Revaluasi (PSAK 16): kebalikan penurunan nilai, nilai tercatat naik/turun mulai bulan berikutnya */
+  for (const x of a.revals || []) { const k = ymAdd(ym(x.date), 1); imp.set(k, (imp.get(k) || 0) - num(x.change)); }
   let m = start;
   while (remaining > 0 && (book - salvage > 0.5 || imp.size)) {
     if (stop && m >= stop) break;
@@ -187,13 +189,15 @@ function depreciationOps(upto, alloc = numberAllocator()) {
 function disposalJournal(a, date, proceeds, proceedsAcct, alloc = numberAllocator(), extraDep = 0) {
   const st0 = assetStatus(a);
   const impT = assetImpairTotal(a);
-  const st = { accum: round2(st0.accum + extraDep), book: round2(st0.book - extraDep - impT) };
+  const revT = round2((a.revals || []).reduce((s, x) => s + num(x.change), 0));
+  const st = { accum: round2(st0.accum + extraDep), book: round2(st0.book - extraDep - impT + revT) };
   const gain = round2(num(proceeds) - st.book);
   const lines = [
     { acct: a.accumAcct, debit: st.accum, credit: 0, desc: 'Hapus akumulasi ' + a.name, assetId: a.id },
     ...(impT && typeof sysAcct === 'function' && sysAcct('impair_acc') ? [{ acct: sysAcct('impair_acc').id, debit: impT, credit: 0, desc: 'Hapus akumulasi penurunan nilai ' + a.name, assetId: a.id }] : []),
     ...(num(proceeds) ? [{ acct: proceedsAcct, debit: num(proceeds), credit: 0, desc: 'Hasil penjualan ' + a.name, assetId: a.id }] : []),
     { acct: a.assetAcct, debit: 0, credit: num(a.cost), desc: 'Hapus harga perolehan ' + a.name, assetId: a.id },
+    ...(typeof revalDisposalLines === 'function' ? revalDisposalLines(a) : []),
   ];
   if (gain) lines.push({ acct: sysAcct('disposal').id, debit: gain < 0 ? -gain : 0, credit: gain > 0 ? gain : 0, desc: (gain > 0 ? 'Laba' : 'Rugi') + ' pelepasan ' + a.name, assetId: a.id });
   return { id: uid(), number: alloc('journal'), date, memo: 'Pelepasan aset ' + a.name, disposalOf: a.id, lines: lines.filter(l => l.debit || l.credit), created: new Date().toISOString() };

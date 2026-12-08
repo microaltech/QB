@@ -137,7 +137,7 @@ function cfRows(from, to) {
   const ni = plSummary(from, to).net;
   const rows = [{ label: 'AKTIVITAS OPERASI', kind: 'section' }, { label: 'Laba bersih', v: [ni], indent: 1 }];
   let op = ni, inv = 0, fin = 0;
-  const contra = a => a.type === 'fa' && /akumulasi/i.test(a.name);
+  const contra = a => ['fa', 'oa'].includes(a.type) && /akumulasi/i.test(a.name);
   for (const a of DB.accounts) {
     const c = ch(a); if (!c) continue;
     const cls = ATYPE[a.type].cls;
