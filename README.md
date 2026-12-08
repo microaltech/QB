@@ -235,6 +235,17 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Laundry, salon & spa** | Katalog layanan, booking per terapis/kapster, papan status cucian kiloan, paket member per sesi (pendapatan diterima di muka), komisi terapis bulanan |
 | **SPBU** | Tangki & nozzle, laporan shift dari totalisator, setoran tunai & non-tunai, selisih operator, penerimaan BBM, dipping vs stok buku dengan toleransi susut, HPP rata-rata, jurnal otomatis |
 | **Percetakan** | Kalkulator offset (up per lembar, inschiet, plano, plat, ongkos cetak per 1.000, finishing) & banner per m², penawaran → produksi, DP & pelunasan, HPP aktual vs estimasi |
+| **Tukar faktur** | Jadwal tukar faktur per pelanggan (hari tertentu), tanda terima faktur tercetak, jatuh tempo dihitung ulang dari tanggal diterima pelanggan, tanda terima ditolak |
+| **Kolektor lapangan** | Daftar tagih per kolektor dari faktur jatuh tempo, cetak, hasil kunjungan (tunai/transfer/giro, janji bayar), selisih setoran ke piutang kolektor, komisi penagihan, kinerja kolektor |
+| **Rebate volume** | Program rebate pelanggan & pemasok bertingkat (retroaktif) per kuantitas/nilai, cadangan bulanan (imbalan variabel PSAK 72), penyelesaian dengan nota kredit atau kredit pemasok |
+| **Klaim principal** | Klaim program principal (% nilai, Rp per unit, nilai tetap) dari penjualan produk program, piutang klaim, pencairan transfer atau potong tagihan, sisa ditolak dibebankan, umur klaim |
+| **Kawasan berikat & KITE** | IT Inventory: dokumen BC 2.3/4.0/2.5/2.6.1/2.6.2/2.7/3.0/2.0 KITE, laporan pemasukan & pengeluaran, mutasi per kategori dengan selisih dokumen, realisasi KITE konversi BOM & batas waktu, CSV |
+| **Freight forwarder** | Job per pengiriman (B/L, AWB, kontainer), biaya jasa vs dana talangan, PPN besaran tertentu 1,1% atas jasa, talangan tanpa PPN & bukan pendapatan, margin per job |
+| **Toko emas** | Stok per keping (kadar, berat), harga dari harga emas harian, PPN 1,1% atau normal, HPP per keping, buyback pelanggan, barang masuk pemasok, laba kotor per gram |
+| **Penyedia tenaga kerja** | Kontrak & penempatan karyawan, tagihan bulanan dari penggajian (gaji + BPJS perusahaan) ditambah management fee, PPN & PPh 23 hanya atas fee, laba per kontrak |
+| **Event & katering** | Penawaran per acara dengan anggaran biaya, DP & pelunasan per pax aktual, PBJT 10% katering / PPN jasa EO, biaya vendor bertanda proyek, anggaran vs realisasi |
+| **Belanja modal** | Usulan capex dengan arus kas setelah pajak (penghematan pajak penyusutan, nilai sisa, pertumbuhan atau isian manual), NPV, IRR, payback biasa & terdiskonto, PI; persetujuan dua penyetuju di atas batas, proyek otomatis & realisasi vs anggaran |
+| **Titik impas** | Klasifikasi biaya variabel/tetap, margin kontribusi & rasio, titik impas penjualan, margin keamanan, leverage operasi, per lokasi & per produk, simulasi harga/volume/biaya |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -287,7 +298,10 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       arsip, travel/umrah], sakadv [AQ: PSAK 24, revaluasi, pengembangan, segmen/EPS/
                       arus kas langsung], govtax [AR: pemerintah/WAPU, PPh 15, insentif, LKPM],
                       finance4 [AS: anjak piutang, SCF, cash pooling, ruang data], industry5 [AT:
-                      konveksi, laundry/salon, SPBU, percetakan])
+                      konveksi, laundry/salon, SPBU, percetakan], collect [AU: tukar faktur,
+                      kolektor, rebate, klaim principal], customs2 [AV: kawasan berikat/KITE,
+                      freight forwarder], industry6 [AW: emas, outsourcing, event], capex [AX:
+                      belanja modal, titik impas])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
@@ -445,4 +459,9 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Salon & laundry**: paket member dijual tunai tanpa PPN secara bawaan (jasa salon/spa dapat menjadi objek PBJT daerah — gunakan modul PBJT bila relevan); breakage sesi kedaluwarsa dicatat manual.
 - **SPBU**: harga per liter per shift diambil dari pengaturan saat laporan dibuat; perlakuan PPN BBM mengikuti ketentuan pemasok dan tidak dihitung terpisah.
 - **Percetakan**: jumlah plat buku memakai pendekatan per katern; harga kertas per plano & ongkos cetak diisi pengguna sesuai mesin.
+- **Tukar faktur & kolektor**: jatuh tempo asli disimpan (`dueDateOrig`) saat dihitung ulang; komisi penagihan dihitung dari jumlah tertagih per periode dan dibukukan manual lewat tombol.
+- **Rebate & klaim**: rebate bertingkat berlaku retroaktif atas seluruh volume; cadangan memakai pencapaian s.d. tanggal, bukan estimasi akhir periode. Klaim principal dihitung dari harga jual baris faktur.
+- **Kawasan berikat**: dokumen BC dicatat manual (belum terhubung CEISA); bea masuk & PDRI yang ditangguhkan tidak dijurnal. Realisasi KITE memakai BOM barang jadi saat ini dengan metode FIFO dokumen impor.
+- **Toko emas & outsourcing**: harga per kadar = harga emas murni × kemurnian; tagihan outsourcing membaca penggajian periode yang sama, jadi penggajian harus diproses lebih dulu.
+- **Belanja modal & titik impas**: penyusutan garis lurus untuk penghematan pajak; IRR dengan bisection (tidak terdefinisi bila arus kas tidak berganti tanda). Per produk, biaya variabel = jumlah terjual × HPP satuan saat ini, bukan HPP historis.
 - **Perbaikan**: rute developer properti dipindah ke `#/realestate` karena bentrok dengan halaman Developer API di Pengaturan; fungsi `stockMoves` ganda yang membuat laporan Kartu Stok kosong telah diganti nama.
