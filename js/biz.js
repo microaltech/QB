@@ -54,7 +54,9 @@ function computePayLine(emp, inp, period, ytd = { bruto: 0, pph21: 0, iuran: 0 }
     jpC: jp ? pct(jpBase, c.jpC) : 0, jpE: jp ? pct(jpBase, c.jpE) : 0,
   });
   /* Penghasilan bruto PPh 21: gaji + premi JKK, JKM, BPJS Kesehatan yang dibayar pemberi kerja */
-  L.bruto = round2(L.gross + L.jkk + L.jkm + L.kesC);
+  /* Natura/kenikmatan yang menjadi objek PPh 21 (PMK 66/2023) menambah penghasilan bruto, tidak menambah gaji tunai */
+  L.natura = inp.natura != null ? n('natura') : (typeof naturaTaxable === 'function' ? naturaTaxable(emp.id, period) : 0);
+  L.bruto = round2(L.gross + L.jkk + L.jkm + L.kesC + L.natura);
   const dec = String(period).slice(5, 7) === '12' || inp.final;
   if (emp.noTax) { L.pph21 = 0; L.method = 'Tidak dipotong'; }
   else if (!dec) { L.terRate = terRate(emp.ptkp, L.bruto); L.pph21 = Math.floor(L.bruto * L.terRate / 100); L.method = `TER ${terCategory(emp.ptkp)} ${L.terRate}%`; }
