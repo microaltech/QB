@@ -22,6 +22,7 @@ function pageBanking(params) {
     (w ? `<button class="btn" data-bank-import="${sel}">${icon('download', 16)} Impor mutasi (CSV)</button>
      <a class="btn" href="#/reconcile?acct=${sel}">Rekonsiliasi</a>
      <a class="btn" href="#/petty-cash">Kas kecil</a>
+     <a class="btn" href="#/cash-count">Kas opname</a>
      <a class="btn" href="#/financing">Pinjaman &amp; treasury</a>
      <button class="btn" data-bank-rules>Aturan bank</button>` : `<a class="btn" href="#/reconcile?acct=${sel}">Riwayat rekonsiliasi</a>`) +
     newMenuButton([['expense', 'Pengeluaran'], ['deposit', 'Setoran'], ['transfer', 'Transfer'], ['journal', 'Jurnal umum']], 'Transaksi baru'));
