@@ -31,7 +31,7 @@ function pasal17(pkp) {
   for (const [cap, r] of br) { if (pkp <= prev) break; tax += (Math.min(pkp, cap) - prev) * r / 100; prev = cap; }
   return Math.floor(tax);
 }
-const PAYROLL_DEFAULTS = { kesCap: 12000000, jpCap: 10547400, jkkRate: 0.24, kesC: 4, kesE: 1, jhtC: 3.7, jhtE: 2, jkm: 0.3, jpC: 2, jpE: 1 };
+const PAYROLL_DEFAULTS = { kesCap: 12000000, jpCap: 10547400, jkkRate: 0.24, kesC: 4, kesE: 1, jhtC: 3.7, jhtE: 2, jkm: 0.3, jpC: 2, jpE: 1, dplkC: 0, dplkE: 0 };
 const payrollCfg = () => Object.assign({}, PAYROLL_DEFAULTS, DB.company.payroll || {});
 function salaryAcctId() {
   const cfg = DB.company.payroll || {};
@@ -53,6 +53,8 @@ function computePayLine(emp, inp, period, ytd = { bruto: 0, pph21: 0, iuran: 0 }
     jkk: tk ? pct(basis, c.jkkRate) : 0, jkm: tk ? pct(basis, c.jkm) : 0,
     jpC: jp ? pct(jpBase, c.jpC) : 0, jpE: jp ? pct(jpBase, c.jpE) : 0,
   });
+  /* Iuran DPLK (dana pensiun lembaga keuangan): bagian perusahaan bukan objek PPh 21 karyawan; bagian karyawan mengurangi penghasilan neto setahun */
+  if (emp.dplk) { L.dplkC = pct(basis, num(emp.dplkC ?? c.dplkC)); L.dplkE = pct(basis, num(emp.dplkE ?? c.dplkE)); }
   /* Penghasilan bruto PPh 21: gaji + premi JKK, JKM, BPJS Kesehatan yang dibayar pemberi kerja */
   /* Natura/kenikmatan yang menjadi objek PPh 21 (PMK 66/2023) menambah penghasilan bruto, tidak menambah gaji tunai */
   L.natura = inp.natura != null ? n('natura') : (typeof naturaTaxable === 'function' ? naturaTaxable(emp.id, period) : 0);
@@ -62,7 +64,7 @@ function computePayLine(emp, inp, period, ytd = { bruto: 0, pph21: 0, iuran: 0 }
   else if (!dec) { L.terRate = terRate(emp.ptkp, L.bruto); L.pph21 = Math.floor(L.bruto * L.terRate / 100); L.method = `TER ${terCategory(emp.ptkp)} ${L.terRate}%`; }
   else {
     const bruto = ytd.bruto + L.bruto;
-    const iuran = ytd.iuran + L.jhtE + L.jpE;
+    const iuran = ytd.iuran + L.jhtE + L.jpE + num(L.dplkE);
     const bj = Math.min(bruto * 0.05, 6000000);
     const netto = bruto - bj - iuran;
     const pkp = Math.max(0, Math.floor((netto - ptkpAmount(emp.ptkp)) / 1000) * 1000);
@@ -73,7 +75,7 @@ function computePayLine(emp, inp, period, ytd = { bruto: 0, pph21: 0, iuran: 0 }
   }
   L.employee = L.kesE + L.jhtE + L.jpE;
   L.employer = L.kesC + L.jhtC + L.jkk + L.jkm + L.jpC;
-  L.net = round2(L.gross - L.employee - L.pph21 - L.other);
+  L.net = round2(L.gross - L.employee - num(L.dplkE) - L.pph21 - L.other);
   return L;
 }
 /* Akumulasi penghasilan karyawan pada tahun yang sama sebelum periode */
@@ -84,16 +86,17 @@ function payYTD(empId, period, excludeRunId) {
   if (e && String(e.priorYear || '') === y) { out.bruto += num(e.priorBruto); out.pph21 += num(e.priorPph21); out.iuran += num(e.priorIuran); out.gross += num(e.priorBruto); }
   for (const r of DB.payruns) {
     if (r.id === excludeRunId || String(r.period).slice(0, 4) !== y || r.period >= period) continue;
-    for (const l of r.lines || []) if (l.employeeId === empId) { out.bruto += num(l.bruto); out.pph21 += num(l.pph21); out.iuran += num(l.jhtE) + num(l.jpE); out.gross += num(l.gross); }
+    for (const l of r.lines || []) if (l.employeeId === empId) { out.bruto += num(l.bruto); out.pph21 += num(l.pph21); out.iuran += num(l.jhtE) + num(l.jpE) + num(l.dplkE); out.gross += num(l.gross); }
   }
   return out;
 }
 function payrunTotals(pr) {
-  const t = { gross: 0, employer: 0, employee: 0, pph21: 0, net: 0, other: 0, count: 0 };
+  const t = { gross: 0, employer: 0, employee: 0, pph21: 0, net: 0, other: 0, count: 0, dplkC: 0, dplkE: 0 };
   for (const l of pr.lines || []) {
     t.gross += num(l.gross); t.pph21 += num(l.pph21); t.net += num(l.net); t.other += num(l.other); t.count++;
     t.employer += num(l.kesC) + num(l.jhtC) + num(l.jkk) + num(l.jkm) + num(l.jpC);
     t.employee += num(l.kesE) + num(l.jhtE) + num(l.jpE);
+    t.dplkC += num(l.dplkC); t.dplkE += num(l.dplkE);
   }
   for (const k in t) t[k] = round2(t[k]);
   return t;

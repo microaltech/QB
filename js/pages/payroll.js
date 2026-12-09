@@ -38,6 +38,7 @@ function openEmployeeForm(id) {
     <label class="check"><input type="checkbox" name="bpjsKes" ${e.bpjsKes !== false ? 'checked' : ''}> BPJS Kesehatan</label>
     <label class="check"><input type="checkbox" name="bpjsTk" ${e.bpjsTk !== false ? 'checked' : ''}> BPJS Ketenagakerjaan (JHT, JKK, JKM)</label>
     <label class="check"><input type="checkbox" name="jp" ${e.jp !== false ? 'checked' : ''}> Jaminan Pensiun (JP)</label>
+    <label class="check"><input type="checkbox" name="dplk" ${e.dplk ? 'checked' : ''}> Peserta DPLK (dana pensiun)</label>
     <label class="check"><input type="checkbox" name="noTax" ${e.noTax ? 'checked' : ''}> Tidak dipotong PPh 21</label>
     ${field('Komisi penjualan (% dari penjualan yang dibayar)', `<input class="input num" type="number" step="any" min="0" max="100" name="commissionPct" value="${e.commissionPct ?? ''}" placeholder="kosong = bukan sales">`)}
     ${src ? `<label class="check"><input type="checkbox" name="active" ${e.active !== false ? 'checked' : ''}> Aktif</label>` : ''}
@@ -86,6 +87,7 @@ function openPayrollSettings() {
     ${field('BPJS Kesehatan perusahaan (%)', `<input class="input num" type="number" step="any" name="kesC" value="${c.kesC}">`)}${field('BPJS Kesehatan karyawan (%)', `<input class="input num" type="number" step="any" name="kesE" value="${c.kesE}">`)}${field('Batas upah BPJS Kesehatan', `<input class="input num" type="number" step="any" name="kesCap" value="${c.kesCap}">`)}
     ${field('JHT perusahaan (%)', `<input class="input num" type="number" step="any" name="jhtC" value="${c.jhtC}">`)}${field('JHT karyawan (%)', `<input class="input num" type="number" step="any" name="jhtE" value="${c.jhtE}">`)}${field('JKK (%) — sesuai tingkat risiko', `<input class="input num" type="number" step="any" name="jkkRate" value="${c.jkkRate}">`)}
     ${field('JKM (%)', `<input class="input num" type="number" step="any" name="jkm" value="${c.jkm}">`)}${field('JP perusahaan / karyawan (%)', `<div class="input-group"><input class="input num" type="number" step="any" name="jpC" value="${c.jpC}"><input class="input num" type="number" step="any" name="jpE" value="${c.jpE}"></div>`)}${field('Batas upah JP', `<input class="input num" type="number" step="any" name="jpCap" value="${c.jpCap}">`)}
+    ${field('DPLK perusahaan / karyawan (%) — peserta yang ditandai', `<div class="input-group"><input class="input num" type="number" step="any" name="dplkC" value="${c.dplkC}"><input class="input num" type="number" step="any" name="dplkE" value="${c.dplkE}"></div>`)}
   </form><p class="muted small">Batas upah JP disesuaikan BPJS setiap tahun; periksa angka terbaru sebelum memproses gaji.</p>`;
   const m = openModal({ title: 'Pengaturan gaji', size: 'lg', body, footer: `<button class="btn" data-close>Batal</button><button class="btn primary" data-ok>Simpan</button>` });
   $('[data-ok]', m.el).onclick = async () => {
@@ -185,10 +187,10 @@ function payslipHTML(run, L) {
       ${row('Gaji pokok', L.base)}${row('Tunjangan tetap', L.allowance)}${row('Tunjangan tidak tetap', L.allowanceVar)}${row('Lembur', L.overtime)}${row('Bonus / THR', L.bonus)}${row('Potongan absen', L.deduct, true)}
       <tr class="g"><td><b>Total penghasilan</b></td><td class="num"><b>${money(L.gross)}</b></td></tr></tbody></table>
       <table class="pd-lines"><thead><tr><th>Potongan</th><th class="num">Jumlah</th></tr></thead><tbody>
-      ${row('BPJS Kesehatan (1%)', L.kesE)}${row('BPJS JHT (2%)', L.jhtE)}${row('BPJS Jaminan Pensiun (1%)', L.jpE)}${row('PPh 21 (' + esc(L.method || '') + ')', L.pph21)}${row('Potongan lain', L.other)}
-      <tr class="g"><td><b>Total potongan</b></td><td class="num"><b>${money(L.employee + L.pph21 + L.other)}</b></td></tr></tbody></table></div>
+      ${row('BPJS Kesehatan (1%)', L.kesE)}${row('BPJS JHT (2%)', L.jhtE)}${row('BPJS Jaminan Pensiun (1%)', L.jpE)}${L.dplkE ? row('Iuran DPLK', L.dplkE) : ''}${row('PPh 21 (' + esc(L.method || '') + ')', L.pph21)}${row('Potongan lain', L.other)}
+      <tr class="g"><td><b>Total potongan</b></td><td class="num"><b>${money(L.employee + num(L.dplkE) + L.pph21 + L.other)}</b></td></tr></tbody></table></div>
     <div class="slip-net"><span>GAJI BERSIH DITERIMA</span><b>${money(L.net)}</b></div>
-    <p class="muted small">Ditanggung perusahaan (tidak memotong gaji): BPJS Kesehatan ${money(L.kesC)}, JHT ${money(L.jhtC)}, JKK ${money(L.jkk)}, JKM ${money(L.jkm)}, JP ${money(L.jpC)}.</p>
+    <p class="muted small">Ditanggung perusahaan (tidak memotong gaji): BPJS Kesehatan ${money(L.kesC)}, JHT ${money(L.jhtC)}, JKK ${money(L.jkk)}, JKM ${money(L.jkm)}, JP ${money(L.jpC)}${L.dplkC ? `, DPLK ${money(L.dplkC)}` : ''}.</p>
     ${pdSign(co, 'Disetujui,')}
   </div>`;
 }
