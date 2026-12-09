@@ -246,6 +246,18 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Event & katering** | Penawaran per acara dengan anggaran biaya, DP & pelunasan per pax aktual, PBJT 10% katering / PPN jasa EO, biaya vendor bertanda proyek, anggaran vs realisasi |
 | **Belanja modal** | Usulan capex dengan arus kas setelah pajak (penghematan pajak penyusutan, nilai sisa, pertumbuhan atau isian manual), NPV, IRR, payback biasa & terdiskonto, PI; persetujuan dua penyetuju di atas batas, proyek otomatis & realisasi vs anggaran |
 | **Titik impas** | Klasifikasi biaya variabel/tetap, margin kontribusi & rasio, titik impas penjualan, margin keamanan, leverage operasi, per lokasi & per produk, simulasi harga/volume/biaya |
+| **Kas opname** | Berita acara hitung fisik per pecahan uang kertas/logam plus bon sementara, dibandingkan saldo buku; selisih dijurnal ke akun Selisih Kas, cetak berita acara bertanda tangan |
+| **Perencanaan pajak** | Proyeksi PPh badan tahun berjalan dari laba s.d. hari ini (disetahunkan), koreksi fiskal & fasilitas Pasal 31E, kredit PPh 22/23/25, kekurangan bayar & saran angsuran PPh 25; simulasi biaya, penyusutan, donasi, dan pendapatan tambahan |
+| **Saluran pelaporan (whistleblowing)** | Formulir publik anonim di `/wb/:token` dengan nomor tiket & PIN untuk memantau status dan berbalas pesan, kategori & status investigasi, penanganan oleh petugas terpilih, catatan internal dan log akses; IP pelapor tidak disimpan |
+| **Jadwal shift & roster** | Kode shift (pagi/siang/malam/libur), isi pola bergulir per bulan, tukar shift dengan alasan, pembandingan jadwal vs absensi (terlambat di luar toleransi, pulang cepat, lembur per 30 menit, shift malam lintas tengah malam), isi jam lembur ke absensi |
+| **Kontrak PKWT** | Kontrak waktu tertentu, perpanjangan & batas 5 tahun, kompensasi PP 35/2021 (masa kerja/12 × upah) saat berakhir, pengakhiran dini (ganti rugi sisa kontrak), pengangkatan menjadi PKWTT; kompensasi ikut slip gaji |
+| **DPLK & bonus** | Iuran DPLK pemberi kerja & karyawan di penggajian (PPh 21 & slip), setoran ke DPLK; cadangan bonus kinerja tahunan dibentuk bulanan dan dipakai saat bonus dibayar |
+| **Lembaga amil zakat** | PSAK 109: dana zakat, infak/sedekah, amil, dan nonhalal terpisah; bukti setor zakat (PP 60/2010), penyaluran per asnaf & program, hak amil maks. 1/8 zakat, laporan perubahan dana, rasio penyaluran (ACR) |
+| **BUMDes** | Unit usaha per kelas lokasi dengan laba rugi masing-masing, penyertaan modal desa & masyarakat, pembagian hasil usaha (PADes, cadangan, insentif, sosial) sesuai persentase AD/ART, setor PADes, cetak LPJ |
+| **Emisi karbon** | Lingkup 1 & 2 dari liter BBM armada, catatan aktivitas (kWh, liter, kg LPG), atau estimasi dari belanja akun yang dipetakan; faktor emisi & harga satuan dapat diubah, intensitas per Rp1 miliar pendapatan, tren & CSV |
+| **Kanal & reseller** | Margin kotor per kanal (langsung, reseller, dropship, marketplace, online), tingkat reseller dari omzet 3 bulan yang terhubung ke daftar harga, saran naik/turun tingkat, pesanan dropship dengan label kirim atas nama reseller |
+| **Tender pemasok** | Penawaran tertutup sampai amplop dibuka admin (dengan saksi & log), kriteria berbobot (harga otomatis, mutu & layanan dinilai panitia), gugur dengan alasan, berita acara, pemenang langsung menjadi PO |
+| **HET** | Harga eceran tertinggi per produk; faktur/nota/pesanan di atas HET diberi peringatan atau ditolak, dibandingkan per satuan dasar setelah diskon termasuk PPN; laporan kepatuhan & CSV pelanggaran |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -301,8 +313,11 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       konveksi, laundry/salon, SPBU, percetakan], collect [AU: tukar faktur,
                       kolektor, rebate, klaim principal], customs2 [AV: kawasan berikat/KITE,
                       freight forwarder], industry6 [AW: emas, outsourcing, event], capex [AX:
-                      belanja modal, titik impas])
+                      belanja modal, titik impas], control2 [AY: kas opname, perencanaan pajak,
+                      whistleblowing], hr4 [AZ: roster, PKWT, DPLK & bonus], industry7 [BA:
+                      amil zakat, BUMDes, emisi karbon], channel [BB: kanal & reseller, tender, HET])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
+server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
 ```
@@ -464,4 +479,12 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Kawasan berikat**: dokumen BC dicatat manual (belum terhubung CEISA); bea masuk & PDRI yang ditangguhkan tidak dijurnal. Realisasi KITE memakai BOM barang jadi saat ini dengan metode FIFO dokumen impor.
 - **Toko emas & outsourcing**: harga per kadar = harga emas murni × kemurnian; tagihan outsourcing membaca penggajian periode yang sama, jadi penggajian harus diproses lebih dulu.
 - **Belanja modal & titik impas**: penyusutan garis lurus untuk penghematan pajak; IRR dengan bisection (tidak terdefinisi bila arus kas tidak berganti tanda). Per produk, biaya variabel = jumlah terjual × HPP satuan saat ini, bukan HPP historis.
+- **Kas opname & perencanaan pajak**: selisih kas dijurnal pada tanggal opname; proyeksi PPh badan menyetahunkan laba secara linear (pendapatan musiman sebaiknya disesuaikan lewat simulasi), koreksi fiskal diambil dari pengaturan koreksi fiskal.
+- **Whistleblowing** memerlukan mode server; tautan publik dapat diganti (rotasi) sehingga tautan lama tidak berlaku; batas kiriman per IP disimpan di memori dan hilang saat server dimulai ulang.
+- **Roster**: satu jadwal per karyawan per bulan; hari libur nasional tidak otomatis ditandai. **PKWT**: kompensasi dibayar lewat penggajian periode yang dipilih; batas 5 tahun dihitung dari rantai kontrak karyawan yang sama.
+- **DPLK & bonus**: iuran DPLK karyawan mengurangi penghasilan bruto PPh 21 sebagai iuran pensiun; cadangan bonus dihitung rata dari sisa bulan, selisih saat realisasi masuk beban bulan pembayaran.
+- **Amil zakat**: hak amil dialokasikan per periode (sekali per rentang tanggal); dana nonhalal tidak dapat dipakai untuk operasional amil — validasi ini berupa peringatan saldo, bukan pemblokiran penggunaan.
+- **BUMDes**: laba per unit memakai kelas lokasi pada baris transaksi; pembagian hasil usaha dari laba seluruh BUMDes tahun itu (belum dipotong pajak otomatis — isi laba setelah pajak bila sudah dihitung).
+- **Emisi**: estimasi dari belanja memakai harga satuan rata-rata; faktor emisi bawaan bersifat indikatif dan sebaiknya diganti dengan faktor resmi terbaru (ESDM/KLHK). Lingkup 3 belum dihitung.
+- **Kanal & reseller**: biaya kanal hanya beban yang tercatat pada dokumen penjualan itu sendiri; potongan marketplace yang dicatat terpisah (mis. lewat rekening koran) tidak teralokasi ke kanal. **Tender**: segel bersifat prosedural di aplikasi (pengguna dengan akses basis data tetap dapat membaca data mentah). **HET**: kasir (POS) belum memeriksa HET — pelanggaran tetap terlihat di laporan.
 - **Perbaikan**: rute developer properti dipindah ke `#/realestate` karena bentrok dengan halaman Developer API di Pengaturan; fungsi `stockMoves` ganda yang membuat laporan Kartu Stok kosong telah diganti nama.
