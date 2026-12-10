@@ -9,7 +9,7 @@ Object.assign(IND_MODS, {
 });
 Object.assign(IND_ACCTS, {
   zis: [['3-3810', 'Dana Zakat', 'equity', 'zis_zakat'], ['3-3820', 'Dana Infak/Sedekah', 'equity', 'zis_infak'], ['3-3830', 'Dana Amil', 'equity', 'zis_amil'], ['3-3840', 'Dana Nonhalal', 'equity', 'zis_nonhalal']],
-  bumdes: [['3-3610', 'Penyertaan Modal Desa', 'equity', 'bd_cap_desa'], ['3-3620', 'Penyertaan Modal Masyarakat', 'equity', 'bd_cap_mas'], ['3-3630', 'Cadangan BUMDes', 'equity', 'bd_reserve'], ['2-2810', 'Utang Hasil Usaha ke Desa (PADes)', 'ocl', 'bd_pades'], ['2-2820', 'Utang Pembagian Hasil Usaha Lainnya', 'ocl', 'bd_shu_other']],
+  bumdes: [['3-3910', 'Penyertaan Modal Desa', 'equity', 'bd_cap_desa'], ['3-3920', 'Penyertaan Modal Masyarakat', 'equity', 'bd_cap_mas'], ['3-3930', 'Cadangan BUMDes', 'equity', 'bd_reserve'], ['2-2810', 'Utang Hasil Usaha ke Desa (PADes)', 'ocl', 'bd_pades'], ['2-2820', 'Utang Pembagian Hasil Usaha Lainnya', 'ocl', 'bd_shu_other']],
 });
 ACCT_TABS.push(['#/emissions', 'Emisi karbon']);
 const i7S = k => sysAcct(k)?.id || '';
