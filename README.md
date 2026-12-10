@@ -270,6 +270,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Buku paralel** | Jurnal penyesuaian per buku (IFRS, fiskal, atau buku lain) tanpa mengubah buku lokal, pembalik otomatis, neraca saldo lokal/penyesuaian/buku, laba & ekuitas per buku, CSV |
 | **Konfirmasi saldo** | Permintaan konfirmasi piutang, utang, dan saldo bank lewat tautan publik `/konf/:token` (positif/negatif, masa berlaku), jawaban setuju/berbeda dengan penanda tangan, tingkat jawaban, catatan penelusuran, cabut & tautan baru |
 | **Dokumen TP (Dokumen Lokal)** | Analisis fungsi-aset-risiko, pembanding TNMM tiga tahun, rentang interkuartil, uji PLI (OM/NCP/GM/Berry) pihak yang diuji, potensi koreksi ke median, cetak Dokumen Lokal |
+| **Akad syariah** | Murabahah (margin ditangguhkan diakui seiring angsuran, urbun, potongan pelunasan, ta'zir ke dana kebajikan), ijarah & IMBT (tagihan ujrah, pemindahan kepemilikan), mudharabah/musyarakah (dana syirkah temporer, bagi laba atau bagi pendapatan dengan nisbah, kerugian ditanggung pemilik dana, pengembalian modal), kolektibilitas & jadwal angsuran |
+| **Covenant pinjaman** | DSCR, interest coverage, DER, rasio lancar, utang neto/EBITDA, kas & ekuitas minimum dihitung dari buku besar (TTM), ruang aman & peringatan dini, proyeksi tren, riwayat 12 periode, cetak sertifikat kepatuhan |
+| **Metrik langganan** | MRR/ARR dari faktur langganan, pergerakan MRR (baru, ekspansi, kontraksi, churn), churn logo & pendapatan, NRR, ARPA, LTV/CAC & payback, quick ratio, kohort retensi |
+| **Tindak lanjut opname aset** | Temuan verifikasi fisik menjadi usulan hapus buku, uji penurunan nilai, perbaikan, atau mutasi lokasi/penanggung jawab; disetujui admin lain sebelum dibukukan; berita acara mutasi |
+| **Perencanaan persediaan** | Peramalan permintaan per produk (rata-rata bergerak, penghalusan eksponensial, Holt, Holt-Winters, naif musiman — dipilih otomatis dengan WAPE holdout), stok pengaman, EOQ & titik pesan ulang disimpan ke produk, draf PO, cuci gudang berdasar umur stok, cadangan penurunan nilai ke NRV (PSAK 14) |
+| **Pertambangan** | Royalti/PNBP berjenjang menurut kalori & metode tambang (PP 26/2022) atau tarif tetap, nisbah kupas aktual vs rata-rata umur tambang dengan kapitalisasi/amortisasi aset pengupasan, provisi reklamasi & pascatambang terdiskonto (akresi bulanan, penyusutan aset, ukur ulang, realisasi), pembayaran royalti |
+| **Klaim BPJS Kesehatan** | Klaim INA-CBG dari kunjungan klinik: faktur ke BPJS sebesar tarif paket dengan selisih tarif klinik ke akun tersendiri, pengajuan berkas, verifikasi (layak, pending, ditolak, koreksi lewat nota kredit), pembayaran massal, umur piutang, batas pengajuan 6 bulan, untung/rugi per kode INA-CBG, rekap CSV |
+| **Rencana biaya SDM** | Skenario tahun anggaran: kenaikan gaji umum/per departemen, rekrutmen, karyawan keluar, THR prorata, bonus; gaji, BPJS perusahaan & PPh 21 dihitung per karyawan per bulan, dibandingkan realisasi tahun lalu, dikirim ke anggaran |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -330,7 +338,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       amil zakat, BUMDes, emisi karbon], channel [BB: kanal & reseller, tender, HET], hr5 [BC: perjalanan dinas,
                       pelatihan, ESOP], govern [BD: APU-PPT, gratifikasi, risiko], mfg3 [BE: produk
                       bersama, recording kandang, OEE], books [BF: buku paralel, konfirmasi saldo,
-                      dokumen TP])
+                      dokumen TP], sharia [BG: murabahah, ijarah, mudharabah/musyarakah], metrics
+                      [BH: covenant, metrik langganan, tindak lanjut opname], invplan [BI: peramalan,
+                      EOQ, NRV], sector [BJ: pertambangan, klaim BPJS, rencana biaya SDM])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -510,3 +520,10 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Buku paralel**: penyesuaian tidak masuk buku besar lokal, laporan, maupun pajak; akun laba rugi sebelum awal periode ditampilkan sebagai laba ditahan. **Konfirmasi saldo** memerlukan mode server; saldo dan rincian dokumen yang dikirim dibekukan saat tautan dibuat.
 - **Dokumen TP**: pembanding diisi manual dari basis data komersial; rentang memakai kuartil interpolasi linear (QUARTILE.INC) dari rata-rata sederhana nilai tiga tahun setiap pembanding.
 - **Perbaikan**: modul perjalanan dinas memakai rute `#/biz-trips` karena `#/travel` sudah dipakai modul travel umrah, dan nama fungsi yang bentrok dengan modul umrah, armada, AI, dan donatur telah diganti; uji baru `test/globals.test.js` mencegah deklarasi global & rute ganda antar-skrip.
+- **Akad syariah**: perlakuan mengikuti PSAK 102 (murabahah, metode anuitas/proporsional untuk margin), PSAK 107 (ijarah), dan PSAK 105/106 (mudharabah/musyarakah) secara ringkas; fatwa DSN-MUI dan ketentuan OJK spesifik produk tidak diperiksa otomatis.
+- **Covenant**: definisi rasio mengikuti rumus umum; sesuaikan dengan definisi di perjanjian kredit (mis. pos yang dikecualikan dari EBITDA). Angsuran memakai jadwal pinjaman di modul Treasuri.
+- **Metrik langganan**: MRR hanya dari faktur yang terhubung ke langganan; diskon atau nota kredit terpisah tidak mengurangi MRR. CAC diisi manual.
+- **Perencanaan persediaan**: ramalan memerlukan minimal 6 bulan riwayat untuk pemilihan metode; produk baru memakai rata-rata. Cadangan NRV dihitung dari diskon per kelompok umur stok yang dapat diubah, bukan dari harga jual aktual setelah tanggal neraca.
+- **Pertambangan**: tarif royalti bawaan untuk batubara IUP; IUPK/PKP2B dan mineral memakai tarif manual. Dasar pengenaan memakai harga jual yang diisi (pastikan tidak di bawah HBA/HPB). Jaminan reklamasi di bank dicatat terpisah.
+- **Klaim BPJS**: integrasi langsung ke aplikasi E-Klaim/V-Claim belum ada; kode & tarif INA-CBG diisi manual dan diingat per kode. Obat pada klaim tetap mengurangi stok seperti tagihan pasien biasa.
+- **Rencana biaya SDM**: simulasi memakai komponen gaji tetap (tanpa lembur/variabel); realisasi tahun lalu disetahunkan bila data penggajian kurang dari 12 bulan.
