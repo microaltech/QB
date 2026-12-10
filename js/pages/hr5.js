@@ -3,7 +3,7 @@
    Batch BC — Perjalanan dinas (SPPD: uang muka, uang harian per golongan & kota, pertanggungjawaban),
    pelatihan & sertifikasi (ikatan dinas & pengembalian biaya), kompensasi berbasis saham / ESOP (PSAK 53)
    ========================================================= */
-PAY_TABS.push(['#/travel', 'Perjalanan dinas'], ['#/training', 'Pelatihan'], ['#/esop', 'Opsi saham (ESOP)']);
+PAY_TABS.push(['#/biz-trips', 'Perjalanan dinas'], ['#/training', 'Pelatihan'], ['#/esop', 'Opsi saham (ESOP)']);
 SYS_ACCOUNTS.push(
   ['a1491', '1-1491', 'Uang Muka Perjalanan Dinas', 'oca', 'travel_adv'],
   ['a1492', '1-1492', 'Piutang Karyawan (Ikatan Dinas)', 'oca', 'emp_recv'],
@@ -46,18 +46,18 @@ function tripSettleOps(t, lines, acct, date) {
   return { ops: [{ coll: 'journals', data: j }, { coll: 'bizTrips', data: { ...t, status: 'settled', settle: { date, lines, acct, actual, diff, journalId: j.id } } }], actual, diff };
 }
 const TRIP_ST = { draft: ['Draf', ''], approved: ['Disetujui', 'st-sent'], advanced: ['Uang muka dibayar', 'st-partial'], settled: ['Selesai', 'st-paid'], cancelled: ['Batal', 'st-void'] };
-function pageTravel(params) {
+function pageBizTrips(params) {
   const w = can('write'), adm = can('admin'), st = params.st || '', L = DB.bizTrips.filter(t => !st || t.status === st).sort((a, b) => b.from.localeCompare(a.from));
   const open = DB.bizTrips.filter(t => t.status === 'advanced'), overdue = open.filter(t => daysBetween(t.to, todayISO()) > 7);
-  return pageHead('Perjalanan Dinas', `${w ? `<button class="btn primary" data-trip-new>${icon('plus', 16)} SPPD baru</button>` : ''}${adm ? `<button class="btn" data-sppd-cfg>${icon('gear', 16)} Tarif golongan &amp; kota</button>` : ''}`, 'Surat perintah perjalanan dinas dengan uang harian & penginapan per golongan dan kelas kota, uang muka, lalu pertanggungjawaban setelah kembali: kekurangan dibayar atau sisa dikembalikan, semuanya terjurnal.') + tabs(PAY_TABS, '#/travel') +
+  return pageHead('Perjalanan Dinas', `${w ? `<button class="btn primary" data-trip-new>${icon('plus', 16)} SPPD baru</button>` : ''}${adm ? `<button class="btn" data-sppd-cfg>${icon('gear', 16)} Tarif golongan &amp; kota</button>` : ''}`, 'Surat perintah perjalanan dinas dengan uang harian & penginapan per golongan dan kelas kota, uang muka, lalu pertanggungjawaban setelah kembali: kekurangan dibayar atau sisa dikembalikan, semuanya terjurnal.') + tabs(PAY_TABS, '#/biz-trips') +
     `<div class="kpis row"><div class="kpi"><span>Uang muka belum dipertanggungjawabkan</span><b>${money(sum(open, t => t.advance.amount))}</b><small>${open.length} SPPD</small></div><div class="kpi ${overdue.length ? 'warn' : ''}"><span>Lewat 7 hari setelah kembali</span><b>${overdue.length}</b></div><div class="kpi"><span>Biaya perjalanan tahun ini</span><b>${money(sum(DB.bizTrips.filter(t => t.status === 'settled' && t.settle.date.startsWith(todayISO().slice(0, 4))), t => t.settle.actual))}</b></div></div>
-    <nav class="seg"><a href="#/travel" class="${!st ? 'active' : ''}">Semua</a>${Object.entries(TRIP_ST).map(([k, [l]]) => `<a href="#/travel?st=${k}" class="${st === k ? 'active' : ''}">${l}</a>`).join('')}</nav>` +
+    <nav class="seg"><a href="#/biz-trips" class="${!st ? 'active' : ''}">Semua</a>${Object.entries(TRIP_ST).map(([k, [l]]) => `<a href="#/biz-trips?st=${k}" class="${st === k ? 'active' : ''}">${l}</a>`).join('')}</nav>` +
     dataTable([{ h: 'No.', f: t => `<b>${esc(t.number)}</b>` }, { h: 'Karyawan', f: t => `${esc(employeeName(t.employeeId))}<div class="muted small">Gol. ${esc(t.grade)}</div>` }, { h: 'Tujuan', f: t => `${esc(t.dest)} <span class="muted small">(${t.cls})</span><div class="muted small">${esc(t.purpose || '')}</div>` }, { h: 'Tanggal', f: t => `${fmtDate(t.from)} – ${fmtDate(t.to)}<div class="muted small">${tripDays(t)} hari</div>` },
       { h: 'Anggaran', cls: 'num', f: t => money(tripBudget(t).total) }, { h: 'Uang muka', cls: 'num', f: t => t.advance ? money(t.advance.amount) : '—' }, { h: 'Realisasi', cls: 'num', f: t => t.settle ? `${money(t.settle.actual)}<div class="muted small">${t.settle.diff > 0 ? 'kurang ' + money(t.settle.diff) : t.settle.diff < 0 ? 'sisa ' + money(-t.settle.diff) : 'pas'}</div>` : '—' },
       { h: 'Status', f: t => `<span class="pill ${TRIP_ST[t.status][1]}">${TRIP_ST[t.status][0]}</span>` },
       { h: '', f: t => [`<button class="btn sm" data-trip-print="${t.id}">${icon('print', 14)}</button>`, w && t.status === 'draft' ? `<button class="btn sm" data-trip-edit="${t.id}">Ubah</button>` : '', adm && t.status === 'draft' ? `<button class="btn sm primary" data-trip-st="${t.id}|approved">Setujui</button>` : '', w && t.status === 'approved' ? `<button class="btn sm primary" data-trip-adv="${t.id}">Bayar uang muka</button>` : '', w && ['approved', 'advanced'].includes(t.status) ? `<button class="btn sm ${t.status === 'advanced' ? 'primary' : ''}" data-trip-settle="${t.id}">Pertanggungjawaban</button>` : '', w && ['draft', 'approved'].includes(t.status) ? `<button class="btn sm danger" data-trip-st="${t.id}|cancelled">Batal</button>` : ''].join(' ') }], L, { empty: 'Belum ada SPPD.' });
 }
-function openTrip(id) {
+function openBizTrip(id) {
   const src = id ? byId('bizTrips', id) : null, cfg = sppdCfg(), last = e => [...DB.bizTrips].reverse().find(t => t.employeeId === e)?.grade;
   const t = src ? { ...src } : { number: h5Next('bizTrips', 'SPPD-'), employeeId: '', grade: cfg.grades[cfg.grades.length - 1]?.key, dest: '', cls: 'C', from: todayISO(), to: addDays(todayISO(), 2), purpose: '', transport: 0 };
   const emps = DB.employees.filter(e => e.active !== false);
@@ -220,8 +220,8 @@ function openEsop() {
 }
 
 CLICK_EXT.push(
-  ['[data-trip-new]', (x, e, { W }) => W(() => openTrip())],
-  ['[data-trip-edit]', (x, e, { W }) => W(() => openTrip(x.dataset.tripEdit))],
+  ['[data-trip-new]', (x, e, { W }) => W(() => openBizTrip())],
+  ['[data-trip-edit]', (x, e, { W }) => W(() => openBizTrip(x.dataset.tripEdit))],
   ['[data-trip-print]', x => tripPrint(byId('bizTrips', x.dataset.tripPrint))],
   ['[data-trip-settle]', (x, e, { W }) => W(() => openTripSettle(byId('bizTrips', x.dataset.tripSettle)))],
   ['[data-trip-st]', (x, e, { W }) => W(async () => { const [id, st] = x.dataset.tripSt.split('|'), t = byId('bizTrips', id); if (st === 'cancelled' && !confirm(`Batalkan ${t.number}?`)) return; if (st === 'approved' && !can('admin')) return toast('Hanya admin yang dapat menyetujui', 'err');
