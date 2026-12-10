@@ -1,0 +1,68 @@
+/* =========================================================
+   Hak akses per modul — dipakai bersama oleh browser (global)
+   dan server (require). Level: 'edit' | 'view' | 'none'.
+   ========================================================= */
+(function (root) {
+  'use strict';
+  const MODULES = {
+    sales: 'Penjualan & pelanggan',
+    pos: 'Kasir (POS)',
+    purchases: 'Pembelian & pengeluaran',
+    inventory: 'Produk & persediaan',
+    payroll: 'Karyawan & gaji',
+    banking: 'Perbankan & kas',
+    accounting: 'Akuntansi & pajak',
+    reports: 'Laporan',
+  };
+  const LEVELS = { edit: 'Ubah', view: 'Lihat', none: 'Tanpa akses' };
+  /* Koleksi data → modul pemiliknya */
+  const COLL_MODULE = {
+    invoices: 'sales', salesReceipts: 'sales', payments: 'sales', creditMemos: 'sales', estimates: 'sales', salesOrders: 'sales', deliveries: 'sales',
+    customers: 'sales', timeEntries: 'sales', priceLists: 'sales', promos: 'sales', contracts: 'sales', subscriptions: 'sales', vouchers: 'sales', opportunities: 'sales', workOrders: 'sales', rentals: 'sales', propUnits: 'sales', tenancies: 'sales', meterReads: 'sales', campaigns: 'sales', workCenters: 'inventory', mfgOrders: 'inventory', rmas: 'sales', severances: 'payroll', assetMaint: 'accounting', assetAudits: 'accounting', customsDocs: 'purchases', tradeFins: 'banking', agreements: 'purchases', policies: 'accounting', restoTables: 'pos', restoOrders: 'pos', students: 'sales', franchisees: 'sales', outletReports: 'sales', revContracts: 'sales', shareholders: 'accounting', shareMoves: 'accounting', dividends: 'accounting', investments: 'accounting', natura: 'payroll', kmsProjects: 'accounting', localTaxes: 'accounting', jobs: 'payroll', applicants: 'payroll', kpiReviews: 'payroll', hotelRooms: 'sales', hotelStays: 'sales', patients: 'sales', visits: 'sales', agriCycles: 'inventory', consProjects: 'sales', devUnits: 'sales', devSales: 'sales', vehicles: 'inventory', vehicleLogs: 'inventory', trips: 'inventory', canvasRuns: 'inventory', bins: 'inventory', fxDerivs: 'accounting', vatRefunds: 'accounting', tickets: 'sales', qcInspections: 'inventory', archiveDocs: 'accounting', tourPackages: 'sales', pilgrims: 'sales', devProjects: 'accounting', govContracts: 'sales', taxIncentives: 'accounting', factorings: 'banking', scfDeals: 'banking', cashPools: 'banking', garmentOrders: 'sales', bookings: 'sales', memberPkgs: 'sales', fuelShifts: 'sales', fuelDeliveries: 'inventory', printJobs: 'sales', tfReceipts: 'sales', collectRuns: 'sales', rebatePrograms: 'sales', principalClaims: 'purchases', bondedDocs: 'inventory', freightJobs: 'sales', goldPieces: 'inventory', osContracts: 'sales', eventJobs: 'sales', capexRequests: 'accounting', cashCounts: 'banking', rosters: 'payroll', pkwtContracts: 'payroll', zisTxns: 'accounting', bumdesShus: 'accounting', emissionLogs: 'accounting', tenders: 'purchases', bizTrips: 'payroll', trainings: 'payroll', shareOptions: 'payroll', kycProfiles: 'sales', ltktReports: 'accounting', giftRegister: 'accounting', coiDecls: 'accounting', risks: 'accounting', jointRuns: 'inventory', oeeLogs: 'inventory', bookAdjs: 'accounting', tpDocs: 'accounting', shariaContracts: 'sales', covenants: 'banking', assetActions: 'accounting', nrvRuns: 'inventory', minePeriods: 'inventory', mineRehabs: 'accounting', bpjsClaims: 'sales', wfPlans: 'payroll', shifts: 'pos',
+    bills: 'purchases', billPayments: 'purchases', vendorCredits: 'purchases', purchaseOrders: 'purchases', expenses: 'purchases', vendors: 'purchases',
+    expenseClaims: 'purchases', goodsReceipts: 'purchases', requisitions: 'purchases',
+    items: 'inventory', stockTransfers: 'inventory', stockAdjustments: 'inventory', warehouses: 'inventory', productions: 'inventory', landedCosts: 'inventory',
+    payruns: 'payroll', employees: 'payroll', employeeLoans: 'payroll', attendance: 'payroll', leaves: 'payroll',
+    deposits: 'banking', transfers: 'banking', reconciliations: 'banking', bankLines: 'banking', bankRules: 'banking',
+    accounts: 'accounting', journals: 'accounting', recurring: 'accounting', budgets: 'accounting', assets: 'accounting', classes: 'accounting', amortizations: 'accounting', leases: 'accounting', allocRules: 'accounting', audits: 'accounting', automations: 'accounting', pdpRequests: 'accounting', forecasts: 'accounting', coopMembers: 'banking', coopLoans: 'banking', loans: 'banking', instruments: 'banking',
+  };
+  const all = lvl => Object.fromEntries(Object.keys(MODULES).map(m => [m, lvl]));
+  /* Paket hak akses siap pakai untuk peran "Standar" */
+  const PRESETS = {
+    standard: { label: 'Staf akuntansi (semua modul kecuali gaji)', perms: Object.assign(all('edit'), { payroll: 'none', reports: 'view' }) },
+    sales: { label: 'Sales', perms: Object.assign(all('none'), { sales: 'edit', pos: 'edit', inventory: 'view', reports: 'view' }) },
+    cashier: { label: 'Kasir', perms: Object.assign(all('none'), { pos: 'edit', sales: 'view', inventory: 'view' }) },
+    warehouse: { label: 'Gudang', perms: Object.assign(all('none'), { inventory: 'edit', sales: 'view', purchases: 'view' }) },
+    purchasing: { label: 'Pembelian', perms: Object.assign(all('none'), { purchases: 'edit', inventory: 'edit', reports: 'view' }) },
+    payroll: { label: 'Staf penggajian / HR', perms: Object.assign(all('none'), { payroll: 'edit', purchases: 'view', reports: 'view' }) },
+    custom: { label: 'Atur sendiri', perms: null },
+  };
+  /* Hak akses efektif pengguna: { modul: level } */
+  function effective(user) {
+    if (!user) return all('none');
+    if (user.role === 'admin') return all('edit');
+    if (user.role === 'viewer') return Object.assign(all('view'), { payroll: 'none' });
+    let p = user.perms;
+    if (typeof p === 'string') { try { p = JSON.parse(p); } catch (_) { p = null; } }
+    const base = PRESETS[p && p.preset] && PRESETS[p.preset].perms ? PRESETS[p.preset].perms : PRESETS.standard.perms;
+    const out = Object.assign({}, base);
+    if (p && p.preset === 'custom' && p.modules) for (const m of Object.keys(MODULES)) if (LEVELS[p.modules[m]]) out[m] = p.modules[m];
+    return out;
+  }
+  /* Bolehkah menulis catatan ini? (kasir boleh mencatat penjualan POS & pelanggan umum) */
+  function canWrite(user, coll, data) {
+    const e = effective(user), mod = COLL_MODULE[coll];
+    if (!mod) return user && user.role !== 'viewer';
+    if (e[mod] === 'edit') return true;
+    if (e.pos === 'edit' && data && ((coll === 'salesReceipts' && data.posSale) || (coll === 'customers' && data.posDefault))) return true;
+    return false;
+  }
+  function presetLabel(user) {
+    if (!user || user.role !== 'standard') return '';
+    let p = user.perms; if (typeof p === 'string') { try { p = JSON.parse(p); } catch (_) { p = null; } }
+    return (PRESETS[p && p.preset] || PRESETS.standard).label;
+  }
+  const api = { MODULES, LEVELS, COLL_MODULE, PRESETS, effective, canWrite, presetLabel };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.PERMS = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
