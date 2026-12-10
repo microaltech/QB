@@ -199,6 +199,7 @@ route('/sharia', p => pageSharia(p), 'sales');
 route('/covenants', p => pageCovenants(p), 'banking');
 route('/saas-metrics', p => pageSaasMetrics(p), 'sales');
 route('/asset-actions', p => pageAssetActions(p), 'accounting');
+route('/inv-plan', p => pageInvPlan(p), 'inventory');
 route('/donors', p => pageDonors(p), 'industry');
 route('/mfg', p => pageMfg(p), 'inventory');
 route('/inv-analysis', p => pageInvAnalysis(p), 'inventory');
