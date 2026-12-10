@@ -258,6 +258,18 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Kanal & reseller** | Margin kotor per kanal (langsung, reseller, dropship, marketplace, online), tingkat reseller dari omzet 3 bulan yang terhubung ke daftar harga, saran naik/turun tingkat, pesanan dropship dengan label kirim atas nama reseller |
 | **Tender pemasok** | Penawaran tertutup sampai amplop dibuka admin (dengan saksi & log), kriteria berbobot (harga otomatis, mutu & layanan dinilai panitia), gugur dengan alasan, berita acara, pemenang langsung menjadi PO |
 | **HET** | Harga eceran tertinggi per produk; faktur/nota/pesanan di atas HET diberi peringatan atau ditolak, dibandingkan per satuan dasar setelah diskon termasuk PPN; laporan kepatuhan & CSV pelanggaran |
+| **Perjalanan dinas (SPPD)** | Tarif uang harian & penginapan per golongan dan kelas kota, anggaran otomatis, persetujuan, uang muka, pertanggungjawaban dengan selisih kurang/lebih ke kas, cetak SPPD, peringatan bentrok tanggal & uang muka lewat 7 hari |
+| **Pelatihan & ikatan dinas** | Biaya per peserta, sertifikat & masa berlaku (pengingat ≤ 60 hari), ikatan dinas; karyawan keluar sebelum masa ikatan → pengembalian proporsional dicatat sebagai piutang karyawan |
+| **Opsi saham karyawan (ESOP)** | PSAK 53: nilai wajar Black-Scholes, beban diakui selama vesting dengan estimasi hangus, jurnal ke cadangan pembayaran berbasis saham, hangus & eksekusi (modal + agio) |
+| **APU-PPT & KYC** | Profil pelanggan, pemilik manfaat, skor risiko (PEP, pekerjaan, negara, padat tunai), tinjauan berkala per tingkat risiko, skrining daftar terduga (toleran variasi ejaan), deteksi LTKT ≥ Rp500 juta & indikasi pemecahan transaksi, tandai dilaporkan ke goAML |
+| **Gratifikasi & benturan kepentingan** | Register hadiah diterima/diberikan dengan batas nilai & tenggat lapor, keputusan (dikembalikan, diserahkan ke UPG/KPK, disumbangkan); deklarasi tahunan dicocokkan otomatis dengan pemasok/pelanggan yang bertransaksi |
+| **Register risiko** | Kemungkinan × dampak inheren dan residual, peta risiko, pemilik, rencana tindakan bertenggat, jadwal tinjauan menurut tingkat risiko, riwayat tinjauan, CSV |
+| **Biaya produk bersama** | Bahan & biaya konversi proses bersama dialokasikan ke produk utama per unit fisik, nilai jual di titik pisah, atau NRV; produk sampingan dinilai NRV; stok & jurnal otomatis, analisis jual di titik pisah vs proses lanjut, profitabilitas per produk |
+| **Recording kandang & kolam** | Catatan harian pakan (opsional langsung dari gudang ke biaya siklus), kematian, bobot sampel; FCR, deplesi/SR, ADG, Indeks Performa, HPP per kg, target per siklus — melengkapi siklus PSAK 69 |
+| **OEE mesin** | Ketersediaan × kinerja × kualitas per mesin/pusat kerja per shift, six big losses, penyebab henti terbesar, tren per periode |
+| **Buku paralel** | Jurnal penyesuaian per buku (IFRS, fiskal, atau buku lain) tanpa mengubah buku lokal, pembalik otomatis, neraca saldo lokal/penyesuaian/buku, laba & ekuitas per buku, CSV |
+| **Konfirmasi saldo** | Permintaan konfirmasi piutang, utang, dan saldo bank lewat tautan publik `/konf/:token` (positif/negatif, masa berlaku), jawaban setuju/berbeda dengan penanda tangan, tingkat jawaban, catatan penelusuran, cabut & tautan baru |
+| **Dokumen TP (Dokumen Lokal)** | Analisis fungsi-aset-risiko, pembanding TNMM tiga tahun, rentang interkuartil, uji PLI (OM/NCP/GM/Berry) pihak yang diuji, potensi koreksi ke median, cetak Dokumen Lokal |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -315,9 +327,13 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       freight forwarder], industry6 [AW: emas, outsourcing, event], capex [AX:
                       belanja modal, titik impas], control2 [AY: kas opname, perencanaan pajak,
                       whistleblowing], hr4 [AZ: roster, PKWT, DPLK & bonus], industry7 [BA:
-                      amil zakat, BUMDes, emisi karbon], channel [BB: kanal & reseller, tender, HET])
+                      amil zakat, BUMDes, emisi karbon], channel [BB: kanal & reseller, tender, HET], hr5 [BC: perjalanan dinas,
+                      pelatihan, ESOP], govern [BD: APU-PPT, gratifikasi, risiko], mfg3 [BE: produk
+                      bersama, recording kandang, OEE], books [BF: buku paralel, konfirmasi saldo,
+                      dokumen TP])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
+server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
 manifest.webmanifest, sw.js, icon.svg   PWA
 js/app.js             navigasi, menu +Baru, pencarian, event global
 ```
@@ -488,3 +504,9 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Emisi**: estimasi dari belanja memakai harga satuan rata-rata; faktor emisi bawaan bersifat indikatif dan sebaiknya diganti dengan faktor resmi terbaru (ESDM/KLHK). Lingkup 3 belum dihitung.
 - **Kanal & reseller**: biaya kanal hanya beban yang tercatat pada dokumen penjualan itu sendiri; potongan marketplace yang dicatat terpisah (mis. lewat rekening koran) tidak teralokasi ke kanal. **Tender**: segel bersifat prosedural di aplikasi (pengguna dengan akses basis data tetap dapat membaca data mentah). **HET**: kasir (POS) belum memeriksa HET — pelanggaran tetap terlihat di laporan.
 - **Perbaikan**: rute developer properti dipindah ke `#/realestate` karena bentrok dengan halaman Developer API di Pengaturan; fungsi `stockMoves` ganda yang membuat laporan Kartu Stok kosong telah diganti nama.
+- **Perjalanan dinas & ESOP**: uang harian di atas batas wajar dapat menjadi objek PPh 21 (tidak dihitung otomatis). Beban ESOP dibukukan dengan tombol *Bukukan beban* per tanggal (mis. akhir bulan); nilai wajar dihitung saat pemberian dan tidak diukur ulang.
+- **APU-PPT**: daftar terduga diisi manual dari DTTOT/DPPSPM terbaru; kecocokan nama bersifat indikatif dan harus diverifikasi dengan tanggal lahir/identitas. LTKT dihitung dari penerimaan tunai (akun kas atau metode tunai) per pelanggan per hari; laporan dikirim sendiri ke goAML.
+- **Produk bersama & recording**: proses bersama tidak dapat diubah setelah dibukukan; koreksi dengan stok opname atau jurnal umum. Pakan dari gudang dicatat sebagai stok opname berkurang dengan akun lawan aset biologis.
+- **Buku paralel**: penyesuaian tidak masuk buku besar lokal, laporan, maupun pajak; akun laba rugi sebelum awal periode ditampilkan sebagai laba ditahan. **Konfirmasi saldo** memerlukan mode server; saldo dan rincian dokumen yang dikirim dibekukan saat tautan dibuat.
+- **Dokumen TP**: pembanding diisi manual dari basis data komersial; rentang memakai kuartil interpolasi linear (QUARTILE.INC) dari rata-rata sederhana nilai tiga tahun setiap pembanding.
+- **Perbaikan**: modul perjalanan dinas memakai rute `#/biz-trips` karena `#/travel` sudah dipakai modul travel umrah, dan nama fungsi yang bentrok dengan modul umrah, armada, AI, dan donatur telah diganti; uji baru `test/globals.test.js` mencegah deklarasi global & rute ganda antar-skrip.
