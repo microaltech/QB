@@ -195,6 +195,7 @@ route('/oee', p => pageOee(p), 'inventory');
 route('/agri-perf', p => pageGrow(p), 'industry');
 route('/books', p => pageBooks(p), 'accounting');
 route('/confirmations', p => pageConfirmations(p), 'accounting');
+route('/sharia', p => pageSharia(p), 'sales');
 route('/donors', p => pageDonors(p), 'industry');
 route('/mfg', p => pageMfg(p), 'inventory');
 route('/inv-analysis', p => pageInvAnalysis(p), 'inventory');
