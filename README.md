@@ -278,6 +278,16 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Pertambangan** | Royalti/PNBP berjenjang menurut kalori & metode tambang (PP 26/2022) atau tarif tetap, nisbah kupas aktual vs rata-rata umur tambang dengan kapitalisasi/amortisasi aset pengupasan, provisi reklamasi & pascatambang terdiskonto (akresi bulanan, penyusutan aset, ukur ulang, realisasi), pembayaran royalti |
 | **Klaim BPJS Kesehatan** | Klaim INA-CBG dari kunjungan klinik: faktur ke BPJS sebesar tarif paket dengan selisih tarif klinik ke akun tersendiri, pengajuan berkas, verifikasi (layak, pending, ditolak, koreksi lewat nota kredit), pembayaran massal, umur piutang, batas pengajuan 6 bulan, untung/rugi per kode INA-CBG, rekap CSV |
 | **Rencana biaya SDM** | Skenario tahun anggaran: kenaikan gaji umum/per departemen, rekrutmen, karyawan keluar, THR prorata, bonus; gaji, BPJS perusahaan & PPh 21 dihitung per karyawan per bulan, dibandingkan realisasi tahun lalu, dikirim ke anggaran |
+| **Hibah pemerintah** | PSAK 61: hibah terkait aset atau penghasilan sebagai pendapatan tangguhan (aset nonmoneter pada nilai wajar), pengakuan bulanan sepanjang umur aset/periode, syarat & tenggat, pengembalian hibah sebagai perubahan estimasi |
+| **Dimiliki untuk dijual** | PSAK 58: klasifikasi aset tetap (penyusutan berhenti, penurunan ke nilai wajar dikurangi biaya menjual), pengukuran ulang dengan pemulihan terbatas, penjualan, pembatalan, operasi dihentikan disajikan terpisah dari proyek/lokasi yang ditandai |
+| **Properti investasi** | PSAK 13 model biaya atau nilai wajar: perolehan (porsi tanah), penyusutan bangunan, penilaian KJPP ke laba rugi, transfer dari aset tetap (surplus revaluasi), penjualan, sewa 12 bulan & imbal hasil per properti |
+| **Pajak minimum global (Pilar 2)** | PMK 136/2024: cakupan grup ≥ EUR 750 jt, ETR GloBE per yurisdiksi (Indonesia dari buku besar), SBIE transisi, safe harbour CbCR & de minimis, pajak tambahan QDMTT/IIR, akrual beban & utang pajak |
+| **Ekspor XBRL** | Pemetaan akun ke elemen taksonomi idx-cor (bawaan per jenis akun, dapat diubah), validasi neraca, instance XBRL tahun berjalan & pembanding dengan identitas & ruang nama yang dapat diatur |
+| **Uji cut-off** | Surat jalan belum difakturkan, faktur sebelum kirim, tagihan beban sesudah tanggal tutup, GRN belum ditagih; usulan jurnal akrual/penangguhan pada tanggal tutup dengan pembalik otomatis |
+| **Audit internal** | Rencana berbasis register risiko (residual tinggi tiap tahun, sedang tiap dua tahun), penugasan & kertas kerja dengan telaah oleh orang berbeda, temuan (kondisi/kriteria/sebab/akibat/rekomendasi), tanggapan manajemen, tenggat per peringkat, tindak lanjut, verifikasi penutupan, laporan komite audit |
+| **Kartu kredit korporat** | Kartu per pemegang dengan batas & kategori terlarang, impor tagihan CSV (dedup), peta kategori → akun, struk, cek kebijakan (batas, akhir pekan, pemecahan transaksi, struk terlambat), deteksi klaim biaya ganda, jurnal ke utang kartu, transaksi pribadi ke piutang karyawan, pembayaran tagihan |
+| **Usaha pergadaian** | Surat Bukti Gadai, taksiran emas per kadar & berat (harga pedoman) atau manual, batas LTV, administrasi di muka, sewa modal per 15 hari, tebus, perpanjangan dengan cicilan pokok, lelang (kelebihan untuk nasabah, kerugian), pembayaran kelebihan lelang |
+| **Perusahaan pembiayaan** | Pembiayaan konsumen: OTR, DP, bunga flat → angsuran, EIR dengan biaya transaksi & administrasi, tabel amortisasi, akru bunga efektif (berhenti saat tunggakan > 90 hari), denda, kolektibilitas OJK & cadangan, pelunasan dipercepat, register BPKB, tarik unit & penjualan agunan |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -340,7 +350,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       bersama, recording kandang, OEE], books [BF: buku paralel, konfirmasi saldo,
                       dokumen TP], sharia [BG: murabahah, ijarah, mudharabah/musyarakah], metrics
                       [BH: covenant, metrik langganan, tindak lanjut opname], invplan [BI: peramalan,
-                      EOQ, NRV], sector [BJ: pertambangan, klaim BPJS, rencana biaya SDM])
+                      EOQ, NRV], sector [BJ: pertambangan, klaim BPJS, rencana biaya SDM], stdacct2 [BK: hibah,
+                      PSAK 58, properti investasi], corprep [BL: Pilar 2, XBRL, cut-off], intaudit
+                      [BM: audit internal, kartu korporat], finco [BN: gadai, perusahaan pembiayaan])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -527,3 +539,10 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Pertambangan**: tarif royalti bawaan untuk batubara IUP; IUPK/PKP2B dan mineral memakai tarif manual. Dasar pengenaan memakai harga jual yang diisi (pastikan tidak di bawah HBA/HPB). Jaminan reklamasi di bank dicatat terpisah.
 - **Klaim BPJS**: integrasi langsung ke aplikasi E-Klaim/V-Claim belum ada; kode & tarif INA-CBG diisi manual dan diingat per kode. Obat pada klaim tetap mengurangi stok seperti tagihan pasien biasa.
 - **Rencana biaya SDM**: simulasi memakai komponen gaji tetap (tanpa lembur/variabel); realisasi tahun lalu disetahunkan bila data penggajian kurang dari 12 bulan.
+- **Hibah & PSAK 58**: hibah terkait aset disajikan sebagai pendapatan tangguhan (bukan pengurang aset). Operasi dihentikan memakai proyek/lokasi yang ditandai; pajak atas operasi dihentikan tidak dipisahkan otomatis.
+- **Properti investasi**: satu kebijakan (biaya atau nilai wajar) untuk seluruh properti; mengganti model setelah ada properti tidak menyajikan ulang periode lalu.
+- **Pilar 2**: perhitungan disederhanakan (tanpa penyesuaian GloBE rinci seperti pajak tangguhan yang disesuaikan, recapture, atau alokasi pajak lintas yurisdiksi); data yurisdiksi lain diisi dari paket pelaporan grup. **XBRL**: elemen bawaan adalah subset idx-cor; validasi formal taksonomi OJK/IDX tetap dilakukan di aplikasi pelaporan resmi.
+- **Uji cut-off**: nilai barang dikirim memakai harga pesanan atau harga jual produk; penyesuaian dibalik otomatis pada hari berikutnya.
+- **Audit internal**: pemisahan penyusun & penelaah memakai nama pengguna. **Kartu korporat**: format CSV tagihan bank berbeda-beda; kolom yang dibaca adalah tanggal, merchant, jumlah, kategori.
+- **Gadai**: tarif sewa modal, LTV, dan bea lelang dapat diatur; perhitungan periode 15 hari dibulatkan ke atas. Uang kelebihan lelang yang tidak diambil tetap tercatat sebagai utang (penyaluran ke dana sosial dicatat manual).
+- **Perusahaan pembiayaan**: pendapatan diakui dengan suku bunga efektif atas investasi neto; cadangan memakai tarif per kolektibilitas (pendekatan sederhana ECL); kelebihan hasil penjualan agunan di atas utang konsumen dianggap langsung dikembalikan ke konsumen.
