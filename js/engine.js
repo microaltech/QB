@@ -124,7 +124,7 @@ function assetSchedule(a) {
   const salvage = num(a.salvage);
   let accum = num(a.openingAccum);
   let slMonthly = remaining > 0 ? (book - salvage) / remaining : 0;
-  const stop = a.disposed?.date ? ym(a.disposed.date) : null;
+  const stop = a.disposed?.date ? ym(a.disposed.date) : a.hfs?.date && a.hfs.status !== 'cancelled' ? ymAdd(ym(a.hfs.date), 1) : null; /* PSAK 58: penyusutan berhenti saat diklasifikasikan dimiliki untuk dijual */
   /* Penurunan nilai (PSAK 48): nilai tercatat turun/naik mulai bulan berikutnya, penyusutan sisa masa manfaat dihitung ulang */
   const imp = new Map(); for (const x of a.impairments || []) { const k = ymAdd(ym(x.date), 1); imp.set(k, (imp.get(k) || 0) + num(x.amount)); }
   /* Revaluasi (PSAK 16): kebalikan penurunan nilai, nilai tercatat naik/turun mulai bulan berikutnya */
