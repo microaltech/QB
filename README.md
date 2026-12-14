@@ -295,6 +295,12 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Uang elektronik** | Impor ringkasan transaksi harian (top-up, tarik tunai, pembayaran merchant, transfer, penyelesaian) ke liabilitas dana float, utang merchant, pendapatan MDR & biaya; penempatan dana float (porsi giro KBMI 4), rekonsiliasi saldo pengguna dengan buku besar |
 | **Aset kripto** | Transaksi beli/jual per koin (biaya rata-rata), impor riwayat exchange, model nilai wajar atau biaya-dikurangi-penurunan-nilai, PPh 22 final dipungut exchange dalam negeri atau disetor sendiri (luar negeri/dompet pribadi), PPN pembelian bila berlaku, setoran PPh final, rekap SPT (penjualan, koreksi fiskal, daftar harta) |
 | **Asuransi umum** | Polis per lini usaha dengan premi, komisi agen ditangguhkan & PPh 21 agen, reasuransi proporsional dengan komisi reasuransi, premi diperoleh pro rata harian, klaim (cadangan, penyesuaian, pembayaran, porsi reasuradur), IBNR, rasio klaim/biaya/gabungan, per lini usaha, mutasi liabilitas, laba rugi jasa asuransi |
+| **Perkebunan sawit & PKS** | Blok inti & plasma, kapitalisasi TBM, reklasifikasi TBM → TM dan penyusutan garis lurus, tutup bulan kebun (biaya panen & pemeliharaan diserap ke TBS), penerimaan TBS panen sendiri/plasma/petani dengan sortasi, PPh 22 dan potongan kredit plasma, olah PKS dengan rendemen CPO/PK dan alokasi biaya bersama per nilai jual acuan, penjualan CPO/PK, biaya per ton |
+| **Manajer investasi** | Reksa dana kelolaan: peluncuran, NAB harian dengan akru imbalan pengelolaan & kustodian per hari kalender, NAB/UP, pembelian & penjualan kembali unit, penagihan imbalan dengan PPN, trailer fee agen penjual dengan PPh 23, kinerja periode |
+| **Perusahaan efek (broker)** | Transaksi saham nasabah per lot: komisi beli/jual, PPN, pungutan bursa, PPh final 0,1% penjualan, piutang/utang nasabah & lembaga kliring, penyelesaian T+2 hari bursa, setoran pungutan & PPh, portofolio nasabah dengan harga rata-rata |
+| **BPR** | Tabungan & deposito dengan bunga dari saldo harian, PPh final 20% di atas batas saldo, peringatan bunga di atas tingkat penjaminan LPS, premi LPS per semester; kredit anuitas dengan provisi ditangguhkan & diamortisasi, alokasi angsuran bunga lalu pokok, hari tunggakan → kolektibilitas, PPAP umum & khusus dengan pengurang agunan, hapus buku & penerimaan kembali; LDR, NPL bruto/neto, KPMM |
+| **PPh 22 pedagang online** | Rekonsiliasi pungutan PPh 22 0,5% oleh marketplace (PMK 37/2025) per toko per bulan terhadap omzet hasil impor marketplace, bukti pungut, surat pernyataan omzet ≤ Rp 500 juta, kredit pungutan ke PPh final UMKM atau sebagai kredit pajak SPT Tahunan |
+| **Agensi iklan** | Kampanye per klien dengan peran agen atau prinsipal (PSAK 72): biaya media sebagai talangan yang ditagihkan kembali atau sebagai HPP, fee agensi % media + fee tetap, PPN, PPh 23 atas fee saja, anggaran media, profitabilitas per kampanye & klien |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -361,7 +367,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       PSAK 58, properti investasi], corprep [BL: Pilar 2, XBRL, cut-off], intaudit
                       [BM: audit internal, kartu korporat], finco [BN: gadai, perusahaan pembiayaan],
                       groupacct [BO: metode ekuitas, provisi], hospital [BP: rawat inap], fintech
-                      [BQ: P2P lending, uang elektronik], cryptoins [BR: aset kripto, asuransi umum])
+                      [BQ: P2P lending, uang elektronik], cryptoins [BR: aset kripto, asuransi umum],
+                      plantation [BS: perkebunan sawit & PKS], capmkt [BT: manajer investasi, perusahaan efek], bpr [BU: BPR],
+                      ecomtax [BV: PPh 22 pedagang online, agensi iklan])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -560,3 +568,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **P2P lending**: dana pemberi dana di escrow disajikan dengan liabilitas yang sama besar; risiko gagal bayar ditanggung pemberi dana (tanpa asuransi kredit). Pelaporan ke Pusdafil belum ada. **Uang elektronik**: ringkasan harian diimpor dari sistem penerbit; saldo per pengguna tidak disimpan.
 - **Aset kripto**: tarif PPh 22 final dan PPN dapat diubah dan perlu dicocokkan dengan PMK terbaru; transaksi harus dicatat kronologis per koin. Model pengukuran tidak dapat diubah setelah ada penilaian. Penambangan dan staking belum didukung.
 - **Asuransi umum**: pendekatan alokasi premi untuk kontrak ≤ 1 tahun (tanpa model pengukuran umum, diskonto, atau penyesuaian risiko); IBNR memakai persentase premi diperoleh, bukan metode chain-ladder; reasuransi hanya proporsional (quota share). Pembatalan polis belum didukung.
+- **Perkebunan sawit**: penyusutan TM garis lurus tanpa nilai sisa; biaya bersama PKS dialokasikan ke CPO dan PK menurut nilai jual acuan yang diatur, bukan harga pasar harian. Aset biologis (TBS di pohon) tidak diukur pada nilai wajar.
+- **Manajer investasi**: portofolio efek reksa dana tidak dicatat per efek — NAB dihitung dari nilai aset bruto yang diisi. **Broker**: hari bursa = Senin–Jumat (libur bursa belum diperhitungkan); dana nasabah di RDN tidak dicatat sebagai aset perusahaan efek.
+- **BPR**: pendapatan bunga kredit diakui saat diterima (basis kas, sesuai praktik BPR untuk kredit bermasalah); kolektibilitas hanya berdasarkan hari tunggakan. KPMM merupakan perkiraan sederhana (modal = aset − liabilitas, ATMR = kredit neto PPAP). Laporan SLIK/APOLO belum ada.
+- **PPh 22 pedagang online**: omzet diambil dari dokumen penjualan hasil impor marketplace; tarif dan batas omzet dapat diubah sesuai peraturan terbaru. **Agensi iklan**: PPh 23 dicatat sebagai perkiraan pada faktur — pemotongan aktual dicatat saat penerimaan pembayaran.
