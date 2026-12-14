@@ -223,6 +223,7 @@ route('/insurer', p => pageInsurer(p), 'industry');
 route('/plantation', p => pagePlantation(p), 'industry');
 route('/mi', p => pageMi(p), 'industry');
 route('/broker', p => pageBroker(p), 'industry');
+route('/bpr', p => pageBpr(p), 'industry');
 route('/donors', p => pageDonors(p), 'industry');
 route('/mfg', p => pageMfg(p), 'inventory');
 route('/inv-analysis', p => pageInvAnalysis(p), 'inventory');
