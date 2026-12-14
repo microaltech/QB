@@ -220,6 +220,7 @@ route('/p2p', p => pageP2p(p), 'industry');
 route('/emoney', p => pageEmoney(p), 'industry');
 route('/crypto', p => pageCrypto(p), 'industry');
 route('/insurer', p => pageInsurer(p), 'industry');
+route('/plantation', p => pagePlantation(p), 'industry');
 route('/donors', p => pageDonors(p), 'industry');
 route('/mfg', p => pageMfg(p), 'inventory');
 route('/inv-analysis', p => pageInvAnalysis(p), 'inventory');
