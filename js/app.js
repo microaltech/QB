@@ -215,6 +215,7 @@ route('/pawn', p => pagePawn(p), 'industry');
 route('/multifinance', p => pageMultifinance(p), 'industry');
 route('/associates', p => pageAssociates(p), 'accounting');
 route('/provisions', p => pageProvisions(p), 'accounting');
+route('/inpatient', p => pageInpatient(p), 'industry');
 route('/donors', p => pageDonors(p), 'industry');
 route('/mfg', p => pageMfg(p), 'inventory');
 route('/inv-analysis', p => pageInvAnalysis(p), 'inventory');
