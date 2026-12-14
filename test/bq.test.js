@@ -65,7 +65,7 @@ test('Uang elektronik: impor harian, float, MDR, penyelesaian merchant, penempat
   const r = run(`(() => {
     const csv = '01/12/2026;topup;100.000.000;500;0\\n01/12/2026;cashout;20.000.000;100;\\n01/12/2026;merchant;30.000.000;900;\\n01/12/2026;transfer;5.000.000;50;\\n02/12/2026;settle;30.000.000;12;';
     DB.company.emoney = { mdr: 0.7, cashoutFee: 2500, minGiro: 30, placements: [] };
-    const R = ueParse(csv); apply(ueDayOps(R));
+    const R = ueParse(csv + '\\nbaris rusak'); apply(ueDayOps(R));
     const again = ueParse(csv).length;
     const P = uePlacement('2026-12-31');
     return { n: R.length, again, float: bal('em_float'), merch: bal('em_merchant'), mdr: bal('em_mdr'), fee: bal('em_fee'), bank: bal('em_bank'), P: [P.float, P.tot, P.cover, P.giroPct, P.ok], days: DB.ueDays.length, tb: tb() };
