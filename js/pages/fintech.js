@@ -126,7 +126,7 @@ function ueDayOps(rows, cfg = ueCfg(), alloc = numberAllocator()) {
 /* CSV: tanggal, jenis (topup/cashout/merchant/transfer/settle), jumlah, jumlah transaksi, biaya */
 function ueParse(text) {
   const rows = parseCSV(text, text.includes(';') ? ';' : ','), out = [], alias = { 'top-up': 'topup', topup: 'topup', isi: 'topup', tarik: 'cashout', cashout: 'cashout', withdraw: 'cashout', merchant: 'merchant', bayar: 'merchant', payment: 'merchant', transfer: 'transfer', p2p: 'transfer', settle: 'settle', settlement: 'settle', penyelesaian: 'settle' };
-  for (const r of rows) { let [d, k, a, c, f] = r.map(x => String(x ?? '').trim()); const m = d.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/); if (m) d = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; const kind = alias[k.toLowerCase()];
+  for (const r of rows) { let [d, k, a, c, f] = [0, 1, 2, 3, 4].map(i => String(r[i] ?? '').trim()); const m = d.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/); if (m) d = `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; const kind = alias[k.toLowerCase()];
     if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !kind) continue; const n = x => num(String(x || '').replace(/\./g, '').replace(',', '.')); out.push({ date: d, kind, amount: n(a), count: n(c), fee: n(f) }); }
   const seen = new Set(DB.ueDays.flatMap(x => x.rows.map(r => `${x.date}|${r.kind}`)));
   return out.filter(r => !seen.has(`${r.date}|${r.kind}`));
