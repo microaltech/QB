@@ -317,6 +317,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Penerbit buku** | Judul & royalti penulis (dari harga katalog atau penjualan neto), oplah cetak dengan biaya rata-rata, uang muka royalti (PPh 23), titip jual ke toko buku (kirim/laku/retur), laporan royalti yang mengompensasi uang muka, pembayaran royalti, cadangan retur penjualan putus |
 | **ISP** | Langganan per paket dengan biaya instalasi, tagihan bulanan massal dengan prorata bulan pertama, tunggakan & usulan isolir, reaktivasi setelah lunas, churn, MRR/ARPU, BHP telekomunikasi 0,5% & kontribusi USO 1,25% dari pendapatan kotor dikurangi interkoneksi, setoran BHP/USO |
 | **Perguruan tinggi** | Mahasiswa & UKT per semester, beasiswa internal atau ditagihkan ke sponsor, cicilan, cuti akademik, tagihan semester sebagai pendapatan diterima di muka yang diakui merata per bulan, hibah penelitian terikat (penerimaan, belanja, pendapatan hibah sebesar belanja + overhead institusi) |
+| **Pabrik rokok (cukai hasil tembakau)** | Merek per jenis (SKM/SPM/SKT/…) dengan HJE & tarif cukai per batang, pemesanan pita cukai CK-1 tunai atau penundaan (utang cukai jatuh tempo, pelunasan FIFO), pajak rokok 10% dari cukai & PPN hasil tembakau atas HJE sebagai persediaan pita, pembebanan ke HPP saat pelekatan (rata-rata per keping), pita rusak, pemantauan HTP terhadap HJE |
+| **Distributor minuman beralkohol (MMEA)** | Produk per golongan A/B/C (otomatis dari kadar), pelunasan cukai per liter (tunai/penundaan), izin pembeli (SKPL-A, hotel/restoran/bar, distributor) dengan golongan & masa berlaku, penjualan ditolak bila izin tidak sah/tidak mencakup golongan, laporan distribusi per pembeli & golongan |
+| **Pusat kebugaran (gym)** | Kontrak member dengan biaya pendaftaran & iuran dibayar di muka (PBJT), pengakuan per bulan aktif, cuti/freeze yang memperpanjang masa aktif (batas per kontrak), check-in hanya saat aktif, paket personal trainer per sesi dengan komisi trainer & sisa sesi hangus saat kedaluwarsa, setoran PBJT |
+| **Bioskop / taman rekreasi** | Judul film (bagi hasil bertingkat per minggu tayang) atau wahana, jadwal per studio dengan kapasitas, rekap penjualan harian tiket & F&B (harga termasuk PBJT), okupansi per judul, tagihan bagi hasil film ke distributor |
+| **PO bus / angkutan penumpang** | Trayek (jarak, tarif, komisi agen), perjalanan per armada dengan uang jalan kru, tiket loket/agen dibatasi kursi, penutupan perjalanan (piutang setoran agen neto komisi, BBM/tol/retribusi/makan kru & premi kru dari uang jalan, sisa/kurang diselesaikan tunai), load factor, pendapatan per km & laba per armada dan trayek |
+| **Perikanan tangkap** | Trip kapal dengan daftar ABK berbobot, perbekalan melaut (tunai/pemasok), lelang TPI per jenis ikan dengan retribusi, penutupan trip dengan bagi hasil bersih pemilik–ABK, pembagian per ABK menurut bobot, trip rugi tanpa bagian ABK, pembayaran bagi hasil |
+| **Laboratorium klinik / radiologi** | Katalog pemeriksaan (kategori, tarif, nilai rujukan, reagen per tes), order per pasien dengan penjamin & diskon kontrak serta dokter perujuk, faktur tanpa PPN, hasil dengan tanda H/L, reagen keluar stok ke HPP, TAT, jasa perujuk bulanan & pembayarannya dengan PPh 21 bukan pegawai |
+| **Optik** | Pesanan kacamata dengan resep (SPH/CYL/AXIS/ADD, PD), frame dari persediaan, lensa dipesan ke lab lensa (persediaan dalam proses), uang muka, penyerahan dengan bagian BPJS per kelas (plafon, sekali per 2 tahun, ukuran minimal) ditagihkan ke BPJS, HPP lensa, masa garansi |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -389,7 +397,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       pharma [BW: apotek & PBF], courier [BX: ekspedisi/kurir & gudang 3PL], legal [BY: notaris/PPAT & kantor hukum],
                       energy [BZ: migas KKKS & IPP listrik],
                       auto [CA: dealer kendaraan & bengkel resmi], maritime [CB: pelayaran & bongkar muat], mlmpub [CC: MLM & penerbit],
-                      telcoedu [CD: ISP & perguruan tinggi])
+                      telcoedu [CD: ISP & perguruan tinggi],
+                      excise [CE: cukai rokok & MMEA], leisure [CF: gym & bioskop], transport [CG: PO bus & perikanan tangkap],
+                      labopt [CH: laboratorium & optik])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -600,3 +610,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Pelayaran**: satu tarif PPh 15 (default 1,2% dalam negeri), belum mencakup tarif perusahaan pelayaran luar negeri 2,64%. **PBM**: upah TKBM dihitung per satuan muatan saja (tanpa upah per jam/gang).
 - **MLM**: BV diambil dari seluruh faktur pelanggan distributor; tanpa batas bonus (capping); tarif lebih tinggi untuk penerima tanpa NPWP hanya berupa pengaturan. **Penerbit**: HPP memakai biaya rata-rata pada produk; cadangan retur tidak dibalik otomatis.
 - **ISP**: sewa menara/backbone tidak dimodelkan terpisah; isolir dilakukan manual dari daftar usulan. **Perguruan tinggi**: pendapatan UKT diakui sama rata per bulan semester; hibah tanpa anggaran multi-tahun per pos.
+- **Pabrik rokok**: tarif cukai, HJE, pajak rokok, dan PPN hasil tembakau diisi manual per merek (belum ada tabel tarif PMK per golongan); pita rusak belum dimintakan penggantian. **MMEA**: cukai dibebankan langsung saat pelunasan (tidak dikapitalisasi ke persediaan); kuota pembelian per izin belum dibatasi.
+- **Gym**: pengakuan iuran per bulan kalender (bukan harian); pembatalan kontrak & pengembalian iuran belum ditangani. **Bioskop**: rekap penjualan per hari (bukan per transaksi tiket); bagi hasil film memakai satu tingkatan per minggu tanpa batas minimum (floor/house nut).
+- **PO bus**: satu trayek per perjalanan tanpa penumpang naik-turun di tengah rute; komisi agen tanpa PPh 23. **Perikanan tangkap**: satu persentase bagi hasil per trip (tanpa skema bagi hasil kotor); pajak atas penghasilan ABK belum dihitung.
+- **Laboratorium**: satu reagen per pemeriksaan dari formulir (beberapa reagen hanya lewat data); belum ada paket/panel pemeriksaan. **Optik**: plafon BPJS bawaan perlu disesuaikan dengan ketentuan terbaru; garansi hanya dicatat tanggalnya.
