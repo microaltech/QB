@@ -333,6 +333,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Pengelola parkir** | Lokasi dengan kapasitas & pemilik lahan, rekap karcis harian mobil/motor dengan PBJT parkir termasuk tarif, langganan bulanan (faktur PBJT), bagi hasil lahan dari pendapatan bersih, perputaran per petak, setoran PBJT |
 | **Pengelolaan limbah B3** | Kode limbah dengan kategori, tipping fee, izin & masa berlaku, batas simpan TPS; manifes per pengangkutan hanya untuk kode berizin, faktur tipping fee, stok TPS per lot (FIFO) dengan peringatan lewat batas simpan, pemusnahan ke pihak ketiga, cadangan pemulihan per kg dan penggunaannya |
 | **Biro tiket perjalanan** | Deposit per maskapai/KAI (top-up), penerbitan tiket dari deposit sebesar NTA dengan markup sebagai pendapatan agen + PPN, reschedule (selisih tarif & biaya maskapai dari deposit), refund dengan penalti & biaya refund, utang & pembayaran refund, rekonsiliasi deposit terhadap laporan maskapai |
+| **Money changer (KUPVA)** | Kurs beli/jual per valas, pembelian & penjualan valas tunai dengan harga pokok rata-rata tertimbang, laba selisih kurs per transaksi, identitas pelanggan wajib di atas ambang KYC, opname kas valas dengan selisih sebagai beban |
+| **Pengiriman uang (remitansi)** | Saldo float per mitra pembayar (top-up), kiriman keluar dengan biaya dan margin kurs, pembayaran ke penerima dari float, pembatalan (biaya tetap menjadi pendapatan), kiriman masuk, rekap kiriman per bulan |
+| **Koperasi susu / sapi perah** | Setoran susu harian per sesi dengan uji mutu, harga per liter menurut lemak/TS dan potongan atau penolakan TPC, stok susu terkumpul, penjualan ke IPS, pakan dan kredit sapi sebagai piutang peternak, tutup periode dengan potongan simpanan wajib, angsuran dan pakan, pembayaran bersih |
+| **Kemitraan ayam broiler** | Siklus per plasma dengan harga kontrak, pengiriman sapronak (DOC, pakan, OVK) sebagai piutang plasma, panen yang dibeli inti masuk persediaan, deplesi, FCR, bobot rata-rata, umur, Indeks Performa, bonus per tingkat IP, hasil bersih plasma atau rugi ditanggung inti/plasma |
+| **Pengelola pasar tradisional** | Kios/los/lapak dengan skema sewa bulanan atau hak pakai (pendapatan diterima di muka diamortisasi bulanan), tagihan bulanan berisi iuran kebersihan & keamanan dan sub-meter listrik/air, penyegelan & buka segel, pengosongan, retribusi harian PKL per zona dengan kurang setor, tingkat hunian |
+| **Bank sampah** | Jenis sampah dengan harga beli & jual, setoran nasabah per kg menjadi tabungan dan persediaan (rata-rata tertimbang), penarikan tabungan, penjualan ke pengepul dengan selisih harga sebagai pendapatan, opname timbangan dengan susut |
+| **Rumah produksi film** | Anggaran vs realisasi per judul, biaya produksi dikapitalisasi sebagai aset film (P&A dibebankan), dana investor/co-producer, rilis dengan estimasi pendapatan total, pendapatan bioskop/OTT/TV, amortisasi metode perkiraan pendapatan, bagi hasil investor (kembali modal lalu laba) |
+| **Label musik** | Kontrak artis dengan persentase royalti, uang muka dengan PPh yang di-recoup dari royalti, biaya rekaman/video yang dapat di-recoup, katalog ISRC, laporan royalti agregator per platform streaming, porsi pencipta/publisher dengan PPh 23/PPh 21, pembayaran royalti |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -409,7 +417,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       excise [CE: cukai rokok & MMEA], leisure [CF: gym & bioskop], transport [CG: PO bus & perikanan tangkap],
                       labopt [CH: laboratorium & optik],
                       ricemill [CI: penggilingan padi & resi gudang], market [CJ: operator marketplace & agen properti],
-                      utility [CK: air bersih & parkir], wastetix [CL: limbah B3 & biro tiket])
+                      utility [CK: air bersih & parkir], wastetix [CL: limbah B3 & biro tiket],
+                      fxremit [CM: money changer & remitansi], livestock [CN: koperasi susu & broiler],
+                      wetmarket [CO: pasar tradisional & bank sampah], media [CP: film & label musik])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -628,3 +638,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Operator marketplace**: penyelesaian otomatis setelah N hari hanya ditandai (diproses manual); PPh 22 disetor lewat modul pajak umum. **Agen properti**: satu agen per listing; komisi co-broke tanpa PPN/PPh 23 pada tagihan.
 - **Air bersih**: angka meter mundur (ganti meter) belum didukung; denda tetap per rekening (bukan persentase). **Parkir**: rekap per hari per lokasi (bukan per transaksi karcis); tarif progresif per jam hanya sebagai catatan setoran.
 - **Limbah B3**: manifes dicatat manual (belum terhubung Festronik KLHK); biaya pengangkutan sendiri tidak dimodelkan. **Biro tiket**: PPN atas markup memakai satu tarif yang dapat diatur; komisi dari maskapai (model komisi) belum dipisahkan dari markup.
+- **Money changer**: satu kas valas (tanpa pemisahan per cabang/kasir); pelaporan LTKT/KUPVA ke BI/PPATK belum dibuat otomatis. **Remitansi**: satu mata uang float per mitra; kurs mitra diisi manual per kiriman.
+- **Koperasi susu**: satu harga dasar untuk semua peternak (tanpa harga per kelompok/TPK); potongan dibatasi nilai susu tanpa sisa terbawa ke periode berikut. **Broiler**: satu siklus berjalan per plasma; harga kontrak sapronak dan ayam hidup satu tingkat (tanpa tabel bobot).
+- **Pasar**: unit disegel tidak ditagih selama disegel; PPh 4(2) atas sewa yang dipotong penyewa dicatat lewat pembayaran biasa. **Bank sampah**: tanpa bagi hasil keuntungan ke nasabah; selisih harga disajikan neto pada satu akun pendapatan.
+- **Film**: modal investor yang tidak kembali sampai akhir masa edar tetap sebagai utang sampai diselesaikan manual; PPh atas bagi hasil investor belum dipotong. **Label musik**: PPh 21 bukan pegawai dihitung per transaksi tanpa akumulasi setahun; laporan agregator diinput manual (belum impor berkas CSV).
