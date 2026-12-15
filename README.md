@@ -309,6 +309,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Kantor hukum** | Perkara per klien (litigasi/non-litigasi/retainer), uang muka sebagai liabilitas yang diterapkan sebagai pembayaran faktur, jam kerja advokat, biaya perkara ditalangi lalu ditagihkan tanpa PPN, tagihan per jam / retainer / fee tetap / success fee, perkiraan PPh 23, profitabilitas & tarif efektif per perkara |
 | **Migas (KKKS)** | Blok PSC cost recovery atau gross split: pendapatan kotor (lifting × ICP × kurs), FTP, cost recovery dibatasi pendapatan setelah FTP dengan unrecovered cost dibawa ke bulan berikutnya, equity to be split, DMO & DMO fee, pajak migas; pendapatan diakui sebesar entitlement dengan overlift (liabilitas) / underlift (piutang); setoran pajak migas |
 | **Pembangkit listrik (IPP)** | PPA dengan PLN: komponen A (kapasitas) & B (O&M tetap) per kW dibayar sesuai faktor ketersediaan terhadap AF kontrak, komponen C (bahan bakar) & energi per kWh, take-or-pay (deemed energy), batas kemampuan pembangkit; kapitalisasi pembangkit dengan nilai kini biaya pembongkaran, penyusutan garis lurus selama masa PPA dan akresi provisi bulanan |
+| **Dealer kendaraan** | Penerimaan unit per nomor rangka/mesin dari ATPM (PPnBM masuk harga perolehan), tanda jadi, penjualan on-the-road dengan BBN/STNK/BPKB sebagai titipan pembeli, pembiayaan leasing (piutang pencairan, refund/potongan leasing), biaya BBN aktual & selisihnya, status pengurusan STNK/BPKB |
+| **Bengkel resmi (klaim ATPM)** | Klaim garansi, kampanye/recall, PDI & kupon servis gratis: jasa FRT × tarif dan suku cadang (keluar stok), validasi masa garansi bulan/km dari tanggal penyerahan, keputusan ATPM (bagian ditolak dibebankan), penyelesaian via nota kredit atau transfer, kartu servis per kendaraan |
+| **Pelayaran** | Voyage charter (freight per satuan/lumpsum) & time charter (hire per hari dikurangi off-hire), biaya voyage per jenis (bunker, pelabuhan, charter-in, awak), laytime → demurrage/despatch, PPh 15 final 1,2% (dipotong pencharter atau disetor sendiri), laba & TCE per voyage |
+| **Bongkar muat (PBM)** | Pekerjaan per kapal dengan rencana muatan & tarif per ton/box, realisasi per shift (gang, jam alat) dengan batas toleransi rencana, upah TKBM & sewa alat terutang, tagihan atas realisasi dengan PPh 23, produktivitas & margin |
+| **Penjualan langsung (MLM)** | Jaringan distributor dengan sponsor, PV pribadi & grup dari faktur, tutup poin, bonus sponsor, bonus level per generasi & peringkat, akrual bonus bulanan, PPh 21 bukan pegawai (50% bruto kumulatif, tarif Pasal 17), pembayaran bonus neto, biaya pendaftaran/starter kit |
+| **Penerbit buku** | Judul & royalti penulis (dari harga katalog atau penjualan neto), oplah cetak dengan biaya rata-rata, uang muka royalti (PPh 23), titip jual ke toko buku (kirim/laku/retur), laporan royalti yang mengompensasi uang muka, pembayaran royalti, cadangan retur penjualan putus |
+| **ISP** | Langganan per paket dengan biaya instalasi, tagihan bulanan massal dengan prorata bulan pertama, tunggakan & usulan isolir, reaktivasi setelah lunas, churn, MRR/ARPU, BHP telekomunikasi 0,5% & kontribusi USO 1,25% dari pendapatan kotor dikurangi interkoneksi, setoran BHP/USO |
+| **Perguruan tinggi** | Mahasiswa & UKT per semester, beasiswa internal atau ditagihkan ke sponsor, cicilan, cuti akademik, tagihan semester sebagai pendapatan diterima di muka yang diakui merata per bulan, hibah penelitian terikat (penerimaan, belanja, pendapatan hibah sebesar belanja + overhead institusi) |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -379,7 +387,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       plantation [BS: perkebunan sawit & PKS], capmkt [BT: manajer investasi, perusahaan efek], bpr [BU: BPR],
                       ecomtax [BV: PPh 22 pedagang online, agensi iklan],
                       pharma [BW: apotek & PBF], courier [BX: ekspedisi/kurir & gudang 3PL], legal [BY: notaris/PPAT & kantor hukum],
-                      energy [BZ: migas KKKS & IPP listrik])
+                      energy [BZ: migas KKKS & IPP listrik],
+                      auto [CA: dealer kendaraan & bengkel resmi], maritime [CB: pelayaran & bongkar muat], mlmpub [CC: MLM & penerbit],
+                      telcoedu [CD: ISP & perguruan tinggi])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -586,3 +596,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Ekspedisi**: pengembalian ongkir tunai untuk kiriman hilang belum ditangani otomatis (ganti rugi dicatat sebagai klaim). **Gudang 3PL**: stok titipan dihitung dalam palet, bukan per unit/lokasi rak.
 - **Notaris/PPAT**: PPh 21/23 atas honorarium belum dihitung; perkiraan BPHTB memakai satu NPOPTKP per kantor. **Kantor hukum**: PPh 23 dicatat sebagai perkiraan pada faktur.
 - **Migas**: satu harga per bulan untuk seluruh lifting, 100% participating interest, tanpa investment credit/insentif; biaya dapat dipulihkan diisi per bulan (bukan ditarik otomatis dari buku besar). **IPP**: satu PPA per pembangkit, penyusutan bulanan penuh sejak bulan COD, tanpa eskalasi tarif atau kurs komponen USD.
+- **Dealer kendaraan**: PPnBM/pajak kendaraan tidak dihitung ulang saat penjualan (diambil dari harga perolehan); satu perusahaan leasing per unit. **Bengkel resmi**: suku cadang klaim dinilai pada biaya standar produk.
+- **Pelayaran**: satu tarif PPh 15 (default 1,2% dalam negeri), belum mencakup tarif perusahaan pelayaran luar negeri 2,64%. **PBM**: upah TKBM dihitung per satuan muatan saja (tanpa upah per jam/gang).
+- **MLM**: BV diambil dari seluruh faktur pelanggan distributor; tanpa batas bonus (capping); tarif lebih tinggi untuk penerima tanpa NPWP hanya berupa pengaturan. **Penerbit**: HPP memakai biaya rata-rata pada produk; cadangan retur tidak dibalik otomatis.
+- **ISP**: sewa menara/backbone tidak dimodelkan terpisah; isolir dilakukan manual dari daftar usulan. **Perguruan tinggi**: pendapatan UKT diakui sama rata per bulan semester; hibah tanpa anggaran multi-tahun per pos.
