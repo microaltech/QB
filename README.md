@@ -325,6 +325,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Perikanan tangkap** | Trip kapal dengan daftar ABK berbobot, perbekalan melaut (tunai/pemasok), lelang TPI per jenis ikan dengan retribusi, penutupan trip dengan bagi hasil bersih pemilik–ABK, pembagian per ABK menurut bobot, trip rugi tanpa bagian ABK, pembayaran bagi hasil |
 | **Laboratorium klinik / radiologi** | Katalog pemeriksaan (kategori, tarif, nilai rujukan, reagen per tes), order per pasien dengan penjamin & diskon kontrak serta dokter perujuk, faktur tanpa PPN, hasil dengan tanda H/L, reagen keluar stok ke HPP, TAT, jasa perujuk bulanan & pembayarannya dengan PPh 21 bukan pegawai |
 | **Optik** | Pesanan kacamata dengan resep (SPH/CYL/AXIS/ADD, PD), frame dari persediaan, lensa dipesan ke lab lensa (persediaan dalam proses), uang muka, penyerahan dengan bagian BPJS per kelas (plafon, sekali per 2 tahun, ukuran minimal) ditagihkan ke BPJS, HPP lensa, masa garansi |
+| **Penggilingan padi (RMU)** | Pembelian gabah dengan refraksi kadar air & hampa/kotoran terhadap standar, HPP rata-rata gabah, proses giling (gabah keluar, beras + dedak/menir/sekam masuk) dengan biaya konversi dikapitalisasi, produk sampingan pada harga jual dan sisa biaya bersama ke HPP beras, rendemen, susut proses, jasa giling (maklon) |
+| **Sistem resi gudang** | Penerimaan komoditas titipan dengan nomor resi & kapasitas gudang, biaya bongkar masuk/keluar, sewa simpan per kg per bulan (bulan berjalan penuh) ditagih bulanan, resi dijaminkan dengan plafon % nilai, pembebasan jaminan, pengeluaran sebagian/seluruh dengan pelunasan sewa |
+| **Operator marketplace** | Dana pembeli (barang + ongkir) di escrow, biaya layanan pembeli termasuk PPN, pengiriman dengan resi, refund sebagian/penuh sebelum penyelesaian, penyelesaian dengan komisi + PPN dan pungutan PPh 22 0,5% (penjual ber-SP omzet ≤ Rp 500 juta dikecualikan), saldo & penarikan penjual dengan biaya tarik, take rate |
+| **Agen properti** | Listing jual/sewa dengan % komisi & eksklusivitas, closing: faktur komisi + PPN ke prinsipal, bagi komisi co-broke (tagihan), komisi agen dari bagian kantor dibayar setelah komisi diterima dengan PPh 21 bukan pegawai kumulatif |
+| **Penyedia air bersih (SPAM)** | Sambungan per golongan dengan biaya sambungan, baca meter bulanan untuk semua sambungan aktif, tarif blok progresif + beban tetap, jatuh tempo, denda per rekening menunggak, pemutusan setelah N rekening & sambung kembali setelah lunas, air tak berekening (NRW) dari produksi |
+| **Pengelola parkir** | Lokasi dengan kapasitas & pemilik lahan, rekap karcis harian mobil/motor dengan PBJT parkir termasuk tarif, langganan bulanan (faktur PBJT), bagi hasil lahan dari pendapatan bersih, perputaran per petak, setoran PBJT |
+| **Pengelolaan limbah B3** | Kode limbah dengan kategori, tipping fee, izin & masa berlaku, batas simpan TPS; manifes per pengangkutan hanya untuk kode berizin, faktur tipping fee, stok TPS per lot (FIFO) dengan peringatan lewat batas simpan, pemusnahan ke pihak ketiga, cadangan pemulihan per kg dan penggunaannya |
+| **Biro tiket perjalanan** | Deposit per maskapai/KAI (top-up), penerbitan tiket dari deposit sebesar NTA dengan markup sebagai pendapatan agen + PPN, reschedule (selisih tarif & biaya maskapai dari deposit), refund dengan penalti & biaya refund, utang & pembayaran refund, rekonsiliasi deposit terhadap laporan maskapai |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -399,7 +407,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       auto [CA: dealer kendaraan & bengkel resmi], maritime [CB: pelayaran & bongkar muat], mlmpub [CC: MLM & penerbit],
                       telcoedu [CD: ISP & perguruan tinggi],
                       excise [CE: cukai rokok & MMEA], leisure [CF: gym & bioskop], transport [CG: PO bus & perikanan tangkap],
-                      labopt [CH: laboratorium & optik])
+                      labopt [CH: laboratorium & optik],
+                      ricemill [CI: penggilingan padi & resi gudang], market [CJ: operator marketplace & agen properti],
+                      utility [CK: air bersih & parkir], wastetix [CL: limbah B3 & biro tiket])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -614,3 +624,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Gym**: pengakuan iuran per bulan kalender (bukan harian); pembatalan kontrak & pengembalian iuran belum ditangani. **Bioskop**: rekap penjualan per hari (bukan per transaksi tiket); bagi hasil film memakai satu tingkatan per minggu tanpa batas minimum (floor/house nut).
 - **PO bus**: satu trayek per perjalanan tanpa penumpang naik-turun di tengah rute; komisi agen tanpa PPh 23. **Perikanan tangkap**: satu persentase bagi hasil per trip (tanpa skema bagi hasil kotor); pajak atas penghasilan ABK belum dihitung.
 - **Laboratorium**: satu reagen per pemeriksaan dari formulir (beberapa reagen hanya lewat data); belum ada paket/panel pemeriksaan. **Optik**: plafon BPJS bawaan perlu disesuaikan dengan ketentuan terbaru; garansi hanya dicatat tanggalnya.
+- **Penggilingan padi**: refraksi memakai rumus standar sederhana (tanpa tabel rafaksi per mutu); produk sampingan dinilai pada harga jual tanpa dikurangi biaya penjualan. **Resi gudang**: hak jaminan hanya dicatat (tanpa integrasi sistem informasi SRG/Bappebti); susut komoditas selama penyimpanan belum dihitung.
+- **Operator marketplace**: penyelesaian otomatis setelah N hari hanya ditandai (diproses manual); PPh 22 disetor lewat modul pajak umum. **Agen properti**: satu agen per listing; komisi co-broke tanpa PPN/PPh 23 pada tagihan.
+- **Air bersih**: angka meter mundur (ganti meter) belum didukung; denda tetap per rekening (bukan persentase). **Parkir**: rekap per hari per lokasi (bukan per transaksi karcis); tarif progresif per jam hanya sebagai catatan setoran.
+- **Limbah B3**: manifes dicatat manual (belum terhubung Festronik KLHK); biaya pengangkutan sendiri tidak dimodelkan. **Biro tiket**: PPN atas markup memakai satu tarif yang dapat diatur; komisi dari maskapai (model komisi) belum dipisahkan dari markup.
