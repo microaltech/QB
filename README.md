@@ -341,6 +341,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Bank sampah** | Jenis sampah dengan harga beli & jual, setoran nasabah per kg menjadi tabungan dan persediaan (rata-rata tertimbang), penarikan tabungan, penjualan ke pengepul dengan selisih harga sebagai pendapatan, opname timbangan dengan susut |
 | **Rumah produksi film** | Anggaran vs realisasi per judul, biaya produksi dikapitalisasi sebagai aset film (P&A dibebankan), dana investor/co-producer, rilis dengan estimasi pendapatan total, pendapatan bioskop/OTT/TV, amortisasi metode perkiraan pendapatan, bagi hasil investor (kembali modal lalu laba) |
 | **Label musik** | Kontrak artis dengan persentase royalti, uang muka dengan PPh yang di-recoup dari royalti, biaya rekaman/video yang dapat di-recoup, katalog ISRC, laporan royalti agregator per platform streaming, porsi pencipta/publisher dengan PPh 23/PPh 21, pembayaran royalti |
+| **Agen LPG** | Tabung milik agen (aset) dan stok isi, restok dari Pertamina dengan kuota per bulan, peminjaman tabung ke pangkalan/pelanggan dengan uang jaminan (titipan per pelanggan), pengembalian, tabung hilang/rusak (jaminan hangus, aset dihapus pada biaya rata-rata), penjualan isi ulang dengan batas HET |
+| **Depot air minum** | Mesin yang sama untuk galon: galon beredar & jaminan galon per pelanggan, restok, penjualan isi ulang dengan HET, galon hilang/rusak |
+| **TPI lelang ikan** | Lot lelang dengan penawaran (pemenang tertinggi), faktur pembeli bruto + retribusi pembeli, potongan retribusi & tabungan nelayan dari hasil lelang, pembayaran ke nelayan, penarikan tabungan nelayan |
+| **Rumah potong hewan** | Jasa potong per ekor & pemeriksaan ante/post-mortem, penjualan hasil sampingan (kulit, jeroan), kurban titipan per kelompok (patungan 7 orang untuk sapi), pembelian hewan dari titipan, penyelesaian dengan jasa per anggota dan pengembalian sisa |
+| **Apartemen (P3SRS)** | Unit per m² dengan IPL & sinking fund, sub-meter listrik/air, denda % atas tunggakan (berbunga bulanan), blokir & buka blokir akses, pemakaian sinking fund dengan nomor keputusan RUA dan batas saldo, tingkat tertagih |
+| **SPKLU** | Lokasi charger dengan kapasitas (charger × kW × 24 jam), rekap harian sesi/kWh/idle fee dengan PPN, tagihan PLN & susut, bagi hasil pemilik lahan, utilisasi & rata-rata kWh per sesi |
+| **Rumah duka & pemakaman** | Paket layanan duka + ruang semayam per hari + mobil jenazah per km + tambahan, pengembangan blok makam sebagai persediaan kavling (biaya dibagi rata), penjualan kavling dengan HPP, dana perawatan makam sebagai pendapatan diterima di muka yang diakui bulanan, pencatatan pemakaman |
+| **Penempatan pekerja migran (P3MI)** | Calon PMI per negara & pemberi kerja dengan tahapan daftar → pelatihan → medis → visa → berangkat, biaya penempatan sebagai dana talangan per calon, larangan pembebanan untuk jabatan bebas biaya dan plafon biaya calon PMI, faktur pemberi kerja (sisa talangan + jasa penempatan) saat berangkat, pembatalan (talangan dihapus, pembayaran calon dikembalikan) |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -419,7 +427,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       ricemill [CI: penggilingan padi & resi gudang], market [CJ: operator marketplace & agen properti],
                       utility [CK: air bersih & parkir], wastetix [CL: limbah B3 & biro tiket],
                       fxremit [CM: money changer & remitansi], livestock [CN: koperasi susu & broiler],
-                      wetmarket [CO: pasar tradisional & bank sampah], media [CP: film & label musik])
+                      wetmarket [CO: pasar tradisional & bank sampah], media [CP: film & label musik],
+                      refill [CQ: agen LPG & depot air minum], auction [CR: TPI & RPH], condo [CS: apartemen & SPKLU],
+                      funeral [CT: rumah duka & P3MI])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -642,3 +652,6 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Koperasi susu**: satu harga dasar untuk semua peternak (tanpa harga per kelompok/TPK); potongan dibatasi nilai susu tanpa sisa terbawa ke periode berikut. **Broiler**: satu siklus berjalan per plasma; harga kontrak sapronak dan ayam hidup satu tingkat (tanpa tabel bobot).
 - **Pasar**: unit disegel tidak ditagih selama disegel; PPh 4(2) atas sewa yang dipotong penyewa dicatat lewat pembayaran biasa. **Bank sampah**: tanpa bagi hasil keuntungan ke nasabah; selisih harga disajikan neto pada satu akun pendapatan.
 - **Film**: modal investor yang tidak kembali sampai akhir masa edar tetap sebagai utang sampai diselesaikan manual; PPh atas bagi hasil investor belum dipotong. **Label musik**: PPh 21 bukan pegawai dihitung per transaksi tanpa akumulasi setahun; laporan agregator diinput manual (belum impor berkas CSV).
+- **Agen LPG / depot air**: tabung/galon tidak dipisah antara kosong dan isi; stok isi dalam satuan tabung/galon dengan biaya rata-rata; kuota dihitung per bulan kalender. **TPI**: utang ke nelayan dilacak per lot (bukan subledger pemasok); satu tarif retribusi untuk semua jenis ikan. **RPH**: kurban titipan satu hewan per kelompok; hasil sampingan dijual tunai/faktur tanpa persediaan.
+- **Apartemen**: denda dihitung dari seluruh tunggakan dan berbunga bulanan; sinking fund diterima ke rekening operasional (tanpa rekening terpisah otomatis). **SPKLU**: rekap harian diinput manual (belum terhubung OCPP/aplikasi); satu tarif per kWh untuk semua jenis charger.
+- **Rumah duka**: dana perawatan diakui rata per bulan tanpa memperhitungkan nilai waktu uang; pemakaman di kavling milik pihak lain tidak dimodelkan; layanan duka tanpa PPN. **P3MI**: plafon satu angka untuk semua negara/jabatan; jasa penempatan tanpa PPN/PPh; dokumen SIP2MI/e-PMI BP2MI belum terhubung.
