@@ -349,6 +349,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **SPKLU** | Lokasi charger dengan kapasitas (charger × kW × 24 jam), rekap harian sesi/kWh/idle fee dengan PPN, tagihan PLN & susut, bagi hasil pemilik lahan, utilisasi & rata-rata kWh per sesi |
 | **Rumah duka & pemakaman** | Paket layanan duka + ruang semayam per hari + mobil jenazah per km + tambahan, pengembangan blok makam sebagai persediaan kavling (biaya dibagi rata), penjualan kavling dengan HPP, dana perawatan makam sebagai pendapatan diterima di muka yang diakui bulanan, pencatatan pemakaman |
 | **Penempatan pekerja migran (P3MI)** | Calon PMI per negara & pemberi kerja dengan tahapan daftar → pelatihan → medis → visa → berangkat, biaya penempatan sebagai dana talangan per calon, larangan pembebanan untuk jabatan bebas biaya dan plafon biaya calon PMI, faktur pemberi kerja (sisa talangan + jasa penempatan) saat berangkat, pembatalan (talangan dihapus, pembayaran calon dikembalikan) |
+| **Lembaga kursus/bimbel** | Paket sesi prabayar sebagai pendapatan diterima di muka, pengakuan per sesi (siswa tidak hadir tanpa izin tetap memakai sesi), sisa paket kedaluwarsa diakui, kelas dengan kehadiran, honor pengajar per jam sebagai utang dan PPh 21 bukan pegawai saat dibayar |
+| **Daycare** | Uang pangkal diakui bertahap, iuran bulanan per program, denda jemput terlambat per menit setelah toleransi, biaya makan & popok ditagih bulan berikutnya, anak keluar (sisa uang pangkal diakui + tagihan akhir) |
+| **Peternakan ayam petelur** | Flok per kandang sebagai aset biologis dengan deplesi garis lurus ke nilai afkir, kematian dihapus pada nilai buku per ekor, pakan rata-rata, produksi harian dengan alokasi biaya pakan ke telur utuh/retak menurut nilai jual relatif, HD% & FCR, penjualan telur dan ayam afkir |
+| **Roastery kopi** | Lot green bean per asal & proses, batch sangrai dengan susut berat (biaya per kg naik), skor cupping & grade, penjualan per kemasan 100 g–1 kg dengan HPP per kg batch |
+| **Klinik hewan & pet hotel** | Hewan per pemilik, rekam medis kunjungan, obat & vaksin dari persediaan rata-rata dengan HPP, pengingat vaksin berikutnya, penitipan per malam dengan deposit yang dipotong saat check-out |
+| **Galeri seni & balai lelang** | Karya titipan dengan harga cadangan & komisi, penjualan galeri, lelang per lot (di bawah cadangan tidak laku), buyer's premium, utang hasil penjualan ke penitip yang dibayar setelah faktur pembeli lunas dengan PPh, pengembalian karya |
+| **Pialang asuransi** | Penempatan polis dengan faktur premi sebagai utang ke penanggung, rekening premi terpisah, setoran neto komisi + PPN komisi, batas setor & keterlambatan, klaim diajukan → diterima → diteruskan ke tertanggung |
+| **Biro jasa kendaraan** | Berkas perpanjangan STNK, BBN, mutasi, BPKB dengan dana titipan pajak/PNBP, pembayaran Samsat dari titipan, tahapan berkas, penyerahan dengan jasa dipotong dari titipan, sisa dikembalikan atau kekurangan ditagih |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -429,7 +437,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       fxremit [CM: money changer & remitansi], livestock [CN: koperasi susu & broiler],
                       wetmarket [CO: pasar tradisional & bank sampah], media [CP: film & label musik],
                       refill [CQ: agen LPG & depot air minum], auction [CR: TPI & RPH], condo [CS: apartemen & SPKLU],
-                      funeral [CT: rumah duka & P3MI])
+                      funeral [CT: rumah duka & P3MI],
+                      tutoring [CU: bimbel & daycare], layer [CV: ayam petelur & roastery], vetart [CW: klinik hewan & galeri],
+                      broker [CX: pialang asuransi & biro jasa kendaraan])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -655,3 +665,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Agen LPG / depot air**: tabung/galon tidak dipisah antara kosong dan isi; stok isi dalam satuan tabung/galon dengan biaya rata-rata; kuota dihitung per bulan kalender. **TPI**: utang ke nelayan dilacak per lot (bukan subledger pemasok); satu tarif retribusi untuk semua jenis ikan. **RPH**: kurban titipan satu hewan per kelompok; hasil sampingan dijual tunai/faktur tanpa persediaan.
 - **Apartemen**: denda dihitung dari seluruh tunggakan dan berbunga bulanan; sinking fund diterima ke rekening operasional (tanpa rekening terpisah otomatis). **SPKLU**: rekap harian diinput manual (belum terhubung OCPP/aplikasi); satu tarif per kWh untuk semua jenis charger.
 - **Rumah duka**: dana perawatan diakui rata per bulan tanpa memperhitungkan nilai waktu uang; pemakaman di kavling milik pihak lain tidak dimodelkan; layanan duka tanpa PPN. **P3MI**: plafon satu angka untuk semua negara/jabatan; jasa penempatan tanpa PPN/PPh; dokumen SIP2MI/e-PMI BP2MI belum terhubung.
+- **Bimbel**: satu tarif honor per jam untuk semua pengajar; PPh 21 bukan pegawai dihitung per pembayaran tanpa akumulasi setahun; paket tanpa cuti/pembekuan. **Daycare**: iuran penuh tanpa prorata untuk anak yang masuk atau keluar di tengah bulan; uang pangkal tidak dapat dikembalikan.
+- **Ayam petelur**: pullet dibeli siap bertelur (fase pemeliharaan/grower tidak dimodelkan); deplesi masuk HPP langsung, bukan ke biaya persediaan telur; satu persediaan pakan untuk semua kandang. **Roastery**: biaya gas/tenaga sangrai tidak dikapitalisasi ke kopi sangrai; tanpa blend dari beberapa lot.
+- **Klinik hewan**: rekam medis tanpa lampiran (foto/hasil lab); satu tarif pet hotel per jenis hewan. **Galeri**: jenis potongan PPh mengikuti karya pertama penitip saat pembayaran; buyer's premium tanpa PPN.
+- **Pialang asuransi**: PPh 23 atas komisi yang dipotong penanggung belum dimodelkan; premi dibayar penuh tanpa cicilan. **Biro jasa**: biaya pembayaran Samsat yang melebihi titipan sementara tampil sebagai saldo negatif titipan sampai berkas diserahkan.
