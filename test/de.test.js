@@ -1,0 +1,91 @@
+'use strict';
+/* Uji Batch DE: game center & studio foto */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { makeContext } = require('../server/reportvm');
+
+function ctx() {
+  const c = makeContext();
+  vm.runInContext(`DB = normalizeDB(buildDemoData()); ensureSysAccounts(DB); for (const k of ALL_COLLECTIONS) if (!['accounts', 'warehouses', 'customers', 'vendors'].includes(k)) DB[k] = [];
+    var cash = DB.accounts.find(a => a.type === 'bank').id;
+    var apply = ops => { for (const o of ops) { const L = DB[o.coll]; if (o.delete) { const j = L.findIndex(x => x.id === o.id); if (j >= 0) L.splice(j, 1); continue; } const i = L.findIndex(x => x.id === o.data.id); if (i >= 0) L[i] = o.data; else L.push(o.data); } _ledger = null; _stock = null; return ops; };
+    var tb = () => round2(sum(ledger(), r => num(r.dr) - num(r.cr)));
+    var bal = k => acctBalance(sysAcct(k).id);
+    var err = f => { try { f(); return ''; } catch (e) { return e.message; } };
+    apply(indAcctOps('gmc')); apply(indAcctOps('sfo')); DB.company.taxRate = 11; 0`, c);
+  return code => JSON.parse(JSON.stringify(vm.runInContext(code, c)) ?? 'null');
+}
+
+
+test('Game center: tarif siang/malam per menit, saldo member, F&B, sesi tunai, utilisasi; Studio foto: DP booking, faktur + cetak, honor PPh 21, batal DP hangus, sewa alat dengan deposit, denda terlambat & kerusakan', () => {
+  const run = ctx();
+  const r = run(`(() => { const C = DB.customers, V = DB.vendors; let n = 0; const al = () => { const k = {}; return t => (t + '-' + (k[t] = (k[t] || 0) + 1)) + '-' + (++n); };
+    const o = {};
+    for (const [c, t] of [['PC-01', 'reg'], ['VIP-01', 'vip'], ['PS-01', 'ps']]) apply(gmcStationOps({ code: c, tier: t }));
+    o.e1 = err(() => gmcStationOps({ code: 'pc-01', tier: 'reg' }));
+    const St = c => DB.gmcStations.find(s => s.code === c);
+    apply(gmcMemberOps({ name: 'Raka', phone: '0811' })); apply(gmcMemberOps({ name: 'Dina' }));
+    const M = nm => DB.gmcMembers.find(m => m.name === nm);
+    apply(gmcTopupOps({ date: '2026-11-01', memberId: M('Raka').id, amount: 100000, bank: cash }, al()));
+    o.e2 = err(() => gmcStartOps({ stationId: St('PC-01').id, start: '2026-11-01T20:00', memberId: M('Dina').id }));
+    apply(gmcStartOps({ stationId: St('PC-01').id, start: '2026-11-01T20:30', memberId: M('Raka').id }));
+    const S = () => DB.gmcSessions.find(x => !x.ended && x.stationId === St('PC-01').id);
+    o.e3 = err(() => gmcStartOps({ stationId: St('PC-01').id, start: '2026-11-01T21:00' }));
+    apply(gmcFnbOps(S(), { name: 'Mie goreng', qty: 2, price: 12000 }));
+    o.e4 = err(() => gmcEndOps(S(), { end: '2026-11-01T20:00' }, al()));
+    apply(gmcEndOps(S(), { end: '2026-11-01T23:10' }, al()));
+    o.s1 = (x => [x.day, x.night, x.rent, x.fnb, x.total])(DB.gmcSessions[0]);
+    apply(gmcStartOps({ stationId: St('VIP-01').id, start: '2026-11-01T23:00' }));
+    apply(gmcEndOps(DB.gmcSessions[1], { end: '2026-11-02T07:30', bank: cash }, al()));
+    o.s2 = (x => [x.day, x.night, x.rent])(DB.gmcSessions[1]);
+    apply(gmcStartOps({ stationId: St('PS-01').id, start: '2026-11-02T10:00', memberId: M('Raka').id }));
+    o.e5 = err(() => gmcEndOps(DB.gmcSessions[2], { end: '2026-11-02T16:00' }, al()));
+    apply(gmcEndOps(DB.gmcSessions[2], { end: '2026-11-02T13:00' }, al()));
+    o.bal = [gmcBalance(M('Raka').id), gmcBalance(M('Dina').id)];
+    o.util = gmcUtil('2026-11-02');
+    o.gbal = { bal: bal('gmc_bal'), rent: bal('gmc_rent'), fnb: bal('gmc_fnb') };
+
+    apply(sfoBookOps({ date: '2026-11-01', customerId: C[0].id, pkg: 'prewed', shootDate: '2026-11-20', dp: 2000000, bank: cash }, al()));
+    apply(sfoBookOps({ date: '2026-11-01', customerId: C[1].id, pkg: 'wisuda', shootDate: '2026-11-15', dp: 500000, bank: cash }, al()));
+    o.e6 = err(() => sfoBookOps({ date: '2026-11-01', customerId: C[2].id, pkg: 'wisuda', shootDate: '2026-11-15', dp: 2000000, bank: cash }, al()));
+    const Bk = i => DB.sfoBookings[i];
+    o.e7 = err(() => sfoDoneOps(Bk(0), { date: '2026-11-10' }, al()));
+    apply(sfoDoneOps(Bk(0), { date: '2026-11-21', vendorId: V[0].id, fee: 2000000, bank: cash, extras: [{ desc: 'Album kolase', qty: 1, price: 1500000 }, { desc: 'Cetak 10R', qty: 20, price: 25000 }, { desc: '', qty: 1, price: 1 }] }, al()));
+    o.done = [Bk(0).extras, Bk(0).pph, salesTotals(byId('invoices', Bk(0).invoiceId)).total, invoiceBalance(byId('invoices', Bk(0).invoiceId))];
+    apply(sfoCancelOps(Bk(1), { date: '2026-11-12' }, al()));
+    o.e8 = err(() => sfoCancelOps(Bk(0), { date: '2026-11-22' }, al()));
+    apply(sfoGearOps({ code: 'CAM-1', name: 'Kamera full frame', rate: 250000 })); apply(sfoGearOps({ code: 'LENS-1', name: 'Lensa 70-200', rate: 100000 }));
+    const G = c => DB.sfoGear.find(g => g.code === c);
+    apply(sfoRentOps({ date: '2026-11-01', customerId: C[0].id, gearIds: [G('CAM-1').id, G('LENS-1').id], days: 3, deposit: 1500000, bank: cash }, al()));
+    o.e9 = err(() => sfoRentOps({ date: '2026-11-02', customerId: C[1].id, gearIds: [G('CAM-1').id], days: 1 }, al()));
+    apply(sfoReturnOps(DB.sfoRents[0], { date: '2026-11-06', damage: 200000, damageNote: 'tutup lensa hilang', bank: cash }, al()));
+    o.ret1 = (x => [x.late, x.total, x.depUsed, x.refund, invoiceBalance(byId('invoices', x.invoiceId))])(DB.sfoRents[0]);
+    apply(sfoRentOps({ date: '2026-11-10', customerId: C[1].id, gearIds: [G('LENS-1').id], days: 2, deposit: 500000, bank: cash }, al()));
+    apply(sfoReturnOps(DB.sfoRents[1], { date: '2026-11-12', bank: cash }, al()));
+    o.ret2 = (x => [x.late, x.total, x.depUsed, x.refund])(DB.sfoRents[1]);
+    o.e10 = err(() => sfoReturnOps(DB.sfoRents[1], { date: '2026-11-13', bank: cash }, al()));
+    o.sbal = { dp: bal('sfo_dp'), dep: bal('sfo_dep'), rev: bal('sfo_rev'), print: bal('sfo_print'), rent: bal('sfo_rent'), fee: bal('sfo_fee'), pph21: acctBalance(sysAcct('pph21').id) };
+    o.tb = tb();
+    return o; })()`);
+  assert.equal(r.e1, "Stasiun pc-01 sudah ada");
+  assert.equal(r.e2, "Saldo Dina habis");
+  assert.equal(r.e3, "Stasiun PC-01 sedang dipakai");
+  assert.equal(r.e4, "Jam selesai harus setelah jam mulai");
+  assert.deepEqual(r.s1, [90, 70, 14000, 24000, 38000]);
+  assert.deepEqual(r.s2, [90, 420, 64000]);
+  assert.equal(r.e5, "Saldo Raka Rp 62.000 kurang dari tagihan Rp 90.000");
+  assert.deepEqual(r.bal, [17000, 0]);
+  assert.deepEqual(r.util, [{"code": "PC-01", "tier": "reg", "minutes": 0, "util": 0, "rent": 0, "fnb": 0}, {"code": "VIP-01", "tier": "vip", "minutes": 450, "util": 31.25, "rent": 64000, "fnb": 0}, {"code": "PS-01", "tier": "ps", "minutes": 180, "util": 12.5, "rent": 45000, "fnb": 0}]);
+  assert.deepEqual(r.gbal, {"bal": 17000, "rent": 123000, "fnb": 24000});
+  assert.equal(r.e6, "DP 0–Rp 1.500.000");
+  assert.equal(r.e7, "Pemotretan dijadwalkan 20/11/2026");
+  assert.deepEqual(r.done, [2000000, 50000, 7000000, 5000000]);
+  assert.equal(r.e8, "Booking SF-0001 sudah selesai");
+  assert.equal(r.e9, "CAM-1 Kamera full frame sedang disewa (SW-0001)");
+  assert.deepEqual(r.ret1, [2, 2300000, 1500000, 0, 800000]);
+  assert.deepEqual(r.ret2, [0, 200000, 200000, 300000]);
+  assert.equal(r.e10, "Sewa SW-0002 sudah dikembalikan");
+  assert.deepEqual(r.sbal, {"dp": 0, "dep": 0, "rev": 5500000, "print": 2000000, "rent": 2500000, "fee": 2000000, "pph21": 50000});
+  assert.deepEqual(r.tb, 0);
+});
