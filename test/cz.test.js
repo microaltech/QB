@@ -1,0 +1,97 @@
+'use strict';
+/* Uji Batch CZ: feedlot sapi & sarang walet */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { makeContext } = require('../server/reportvm');
+
+function ctx() {
+  const c = makeContext();
+  vm.runInContext(`DB = normalizeDB(buildDemoData()); ensureSysAccounts(DB); for (const k of ALL_COLLECTIONS) if (!['accounts', 'warehouses', 'customers', 'vendors'].includes(k)) DB[k] = [];
+    var cash = DB.accounts.find(a => a.type === 'bank').id;
+    var apply = ops => { for (const o of ops) { const L = DB[o.coll]; if (o.delete) { const j = L.findIndex(x => x.id === o.id); if (j >= 0) L.splice(j, 1); continue; } const i = L.findIndex(x => x.id === o.data.id); if (i >= 0) L[i] = o.data; else L.push(o.data); } _ledger = null; _stock = null; return ops; };
+    var tb = () => round2(sum(ledger(), r => num(r.dr) - num(r.cr)));
+    var bal = k => acctBalance(sysAcct(k).id);
+    var err = f => { try { f(); return ''; } catch (e) { return e.message; } };
+    apply(indAcctOps('fdl')); apply(indAcctOps('wlt')); DB.company.taxRate = 11; 0`, c);
+  return code => JSON.parse(JSON.stringify(vm.runInContext(code, c)) ?? 'null');
+}
+
+
+test('Feedlot: batch per eartag, pakan dikapitalisasi rata, penimbangan & ADG, biaya per kg PBB, kematian, penjualan bobot hidup; Walet: gedung disusutkan ke biaya produksi, panen, grading & susut, alokasi nilai relatif, jual lokal/ekspor FIFO', () => {
+  const run = ctx();
+  const r = run(`(() => { const C = DB.customers, V = DB.vendors; let n = 0; const al = () => { const k = {}; return t => (t + '-' + (k[t] = (k[t] || 0) + 1)) + '-' + (++n); };
+    const o = {};
+    apply(fdlBatchOps({ date: '2026-09-01', code: 'B1', vendorId: V[0].id, animals: 'S01 300\\nS02 320; S03 280', pricePerKg: 55000 }, al()));
+    o.e1 = err(() => fdlBatchOps({ date: '2026-09-02', code: 'B2', vendorId: V[0].id, animals: 'S02 300', pricePerKg: 55000 }, al()));
+    o.e2 = err(() => fdlBatchOps({ date: '2026-09-02', code: 'B2', vendorId: V[0].id, animals: 'S09', pricePerKg: 55000 }, al()));
+    o.e3 = err(() => fdlBatchOps({ date: '2026-09-02', code: 'b1', vendorId: V[0].id, animals: 'S09 200', pricePerKg: 55000 }, al()));
+    const B = DB.fdlBatches[0], T = t => DB.fdlAnimals.find(a => a.tag === t);
+    o.bill = salesTotals(DB.bills[0]).total;
+    apply(fdlCostOps({ date: '2026-09-30', batchId: B.id, kind: 'pakan', amount: 9000000, vendorId: V[1].id }, al()));
+    apply(fdlCostOps({ date: '2026-10-01', batchId: B.id, kind: 'obat', desc: 'Obat cacing', amount: 300000, bank: cash }, al()));
+    o.e4 = err(() => fdlCostOps({ date: '2026-08-01', batchId: B.id, kind: 'pakan', amount: 1, bank: cash }, al()));
+    apply(fdlWeighOps({ date: '2026-10-31', batchId: B.id, weights: { [T('S01').id]: 345, [T('S02').id]: 362, [T('S03').id]: 310 } }));
+    o.e5 = err(() => fdlWeighOps({ date: '2026-10-31', batchId: B.id, weights: { [T('S01').id]: 1 } }));
+    apply(fdlDeathOps(T('S03'), { date: '2026-11-05', cause: 'Kembung' }, al()));
+    o.e6 = err(() => fdlDeathOps(T('S03'), { date: '2026-11-06' }, al()));
+    apply(fdlCostOps({ date: '2026-11-10', batchId: B.id, kind: 'pakan', amount: 6000000, bank: cash }, al()));
+    o.feed = ['S01', 'S02', 'S03'].map(t => T(t).feed);
+    o.e7 = err(() => fdlWeighOps({ date: '2026-11-15', batchId: B.id, weights: { [T('S03').id]: 300 } }));
+    o.e8 = err(() => fdlSellOps({ date: '2026-11-30', customerId: C[0].id, pricePerKg: 60000, items: [{ animalId: T('S03').id, weight: 300 }] }, al()));
+    apply(fdlSellOps({ date: '2026-11-30', customerId: C[0].id, pricePerKg: 60000, items: [{ animalId: T('S01').id, weight: 380 }] }, al()));
+    o.sale = [salesTotals(DB.invoices[0]).total, T('S01').cogs];
+    o.rep = fdlReport(B.id, '2026-12-15');
+    o.fbal = { stock: bal('fdl_stock'), sale: bal('fdl_sale'), cogs: bal('fdl_cogs'), loss: bal('fdl_loss') };
+
+    apply(wltHouseOps({ date: '2026-06-01', name: 'Gedung A', cost: 360000000, life: 20, bank: cash }, al()));
+    o.e9 = err(() => wltHouseOps({ date: '2026-06-01', name: 'gedung a', cost: 1, life: 1, bank: cash }, al()));
+    const H = DB.wltHouses[0];
+    o.e10 = err(() => wltHarvestOps({ date: '2026-06-02', houseId: H.id, grams: 100 }, al()));
+    apply(wltCostOps({ date: '2026-09-15', houseId: H.id, kind: 'listrik', amount: 800000, bank: cash }, al()));
+    apply(wltCostOps({ date: '2026-09-30', houseId: H.id, kind: 'jaga', amount: 1200000, bank: cash }, al()));
+    for (const m of ['2026-07', '2026-08', '2026-09']) apply(wltDepOps(m, al()));
+    o.e11 = err(() => wltDepOps('2026-09', al()));
+    apply(wltHarvestOps({ date: '2026-10-01', houseId: H.id, grams: 2000 }, al()));
+    o.harvest = DB.wltHarvests[0].cost;
+    o.e12 = err(() => wltHarvestOps({ date: '2026-10-01', houseId: H.id, grams: 50 }, al()));
+    const X = DB.wltHarvests[0];
+    o.e13 = err(() => wltGradeOps({ date: '2026-10-05', harvestId: X.id, grades: { mangkok: 2100 } }, al()));
+    apply(wltGradeOps({ date: '2026-10-05', harvestId: X.id, grades: { mangkok: 1200, sudut: 400, patahan: 200 }, labor: 500000, bank: cash }, al()));
+    o.e14 = err(() => wltGradeOps({ date: '2026-10-05', harvestId: X.id, grades: { mangkok: 1 } }, al()));
+    o.lots = DB.wltLots.map(l => [l.grade, l.grams, l.cost]);
+    o.graded = [byId('wltHarvests', X.id).net, byId('wltHarvests', X.id).shrink];
+    apply(wltSellOps({ date: '2026-10-20', customerId: C[1].id, market: 'export', grade: 'mangkok', grams: 1000, pricePerKg: 16000000 }, al()));
+    apply(wltSellOps({ date: '2026-10-21', customerId: C[0].id, market: 'local', grade: 'patahan', grams: 200, pricePerKg: 9000000 }, al()));
+    o.e15 = err(() => wltSellOps({ date: '2026-10-21', customerId: C[0].id, market: 'local', grade: 'sudut', grams: 500, pricePerKg: 1 }, al()));
+    o.ws = wltStats();
+    o.wbal = { bldg: bal('wlt_bldg'), accum: bal('wlt_accum'), wip: bal('wlt_wip'), raw: bal('wlt_raw'), clean: bal('wlt_clean'), local: bal('wlt_local'), export: bal('wlt_export'), cogs: bal('wlt_cogs') };
+    o.tb = tb();
+    return o; })()`);
+  assert.equal(r.e1, "Eartag S02 sudah dipakai");
+  assert.equal(r.e2, "Format \"S09\" salah — tulis eartag lalu bobot, mis. S01 320");
+  assert.equal(r.e3, "Batch b1 sudah ada");
+  assert.deepEqual(r.bill, 49500000);
+  assert.equal(r.e4, "Tanggal sebelum batch masuk 01/09/2026");
+  assert.equal(r.e5, "Penimbangan B1 31/10/2026 sudah dicatat");
+  assert.equal(r.e6, "Sapi S03 sudah keluar");
+  assert.deepEqual(r.feed, [6100000, 6100000, 3100000]);
+  assert.equal(r.e7, "Sapi tidak ada di batch atau sudah keluar");
+  assert.equal(r.e8, "Sapi S03 sudah keluar");
+  assert.deepEqual(r.sale, [22800000, 22600000]);
+  assert.deepEqual(r.rep, {"code": "B1", "heads": 3, "alive": 1, "sold": 1, "dead": 1, "mortality": 33.33, "inWeight": 900, "curWeight": 362, "gain": 122, "adg": 0.81, "feed": 15300000, "costPerKg": 125409.84, "book": 23700000, "revenue": 22800000, "cogs": 22600000, "margin": 200000, "loss": 18500000, "days": 105});
+  assert.deepEqual(r.fbal, {"stock": 23700000, "sale": 22800000, "cogs": 22600000, "loss": 18500000});
+  assert.equal(r.e9, "Gedung gedung a sudah ada");
+  assert.equal(r.e10, "Belum ada biaya produksi gedung Gedung A");
+  assert.equal(r.e11, "Penyusutan gedung walet September 2026 sudah dicatat");
+  assert.deepEqual(r.harvest, 6500000);
+  assert.equal(r.e12, "Belum ada biaya produksi gedung Gedung A");
+  assert.equal(r.e13, "Berat bersih 2.100 g melebihi berat kotor 2.000 g");
+  assert.equal(r.e14, "Panen PW-001 sudah digrading");
+  assert.deepEqual(r.lots, [["mangkok", 1200, 5163934.43], ["sudut", 400, 1377049.18], ["patahan", 200, 459016.39]]);
+  assert.deepEqual(r.graded, [1800, 10]);
+  assert.equal(r.e15, "Stok Sudut hanya 400 gram");
+  assert.deepEqual(r.ws, {"houses": 1, "harvested": 2000, "shrink": 10, "stock": {"mangkok": 200, "sudut": 400, "patahan": 0}, "clean": 2237704.92, "local": 1800000, "export": 16000000});
+  assert.deepEqual(r.wbal, {"bldg": 360000000, "accum": -4500000, "wip": 0, "raw": 0, "clean": 2237704.92, "local": 1800000, "export": 16000000, "cogs": 4762295.08});
+  assert.deepEqual(r.tb, 0);
+});
