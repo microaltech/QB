@@ -365,6 +365,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Rental alat berat** | Unit dengan hour meter, kontrak per jam dengan minimum jam/bulan (prorata hari sewa, dikurangi breakdown), skema wet/dry untuk operator & BBM, mobilisasi & demobilisasi, tagihan bulanan, utilisasi, ketersediaan & laba kotor per unit |
 | **Asosiasi profesi** | Iuran tahunan per kelas anggota diterima di muka & diakui bulanan (iuran susulan langsung mengejar), status aktif/masa tenggang/lewat, seminar tarif anggota/umum dengan kuota, SKP hanya untuk peserta hadir, uji kompetensi → sertifikat bermasa berlaku, perpanjangan bersyarat SKP |
 | **Yayasan beasiswa** | Dana terikat per program & donatur setelah hak pengelola, penerima per program, pencairan per semester bersyarat IPK minimal (dihentikan tanpa pencairan bila tidak memenuhi), batas sisa dana program, laporan penggunaan dana per donatur |
+| **Pabrik tahu & tempe** | Pembelian kedelai dengan harga rata-rata, produksi per masakan (kedelai + bahan bakar/cuka/ragi/tenaga) dengan rendemen dibanding standar, ampas sebagai produk sampingan tanpa alokasi biaya, afkir, penjualan per papan |
+| **Bakery titip jual** | Produksi roti per jenis dengan biaya rata-rata, titipan ke toko/warung sebagai persediaan titipan, rekap laku/sisa dengan faktur hanya atas yang laku, roti basi sebagai BS, tingkat retur per toko & titipan yang lewat umur simpan |
+| **Kebun karet** | Hasil sadap harian per blok & penyadap dengan KKK → kg kering, upah bagi hasil (kg kering × harga acuan × persen) sebagai biaya persediaan, kasbon dipotong saat pembayaran upah, penjualan ke pabrik berdasarkan berat kering hasil uji pabrik, produktivitas per blok & penyadap |
+| **Pembibitan tanaman** | Batch bibit per jenis dengan biaya benih, media, polybag & perawatan dikapitalisasi, kematian menaikkan biaya per bibit hidup, batch yang mati seluruhnya dihapus, penjualan eceran/proyek dengan HPP proporsional, kartu stok per kelompok umur |
+| **Game center / warnet** | Stasiun PC/VIP/konsol dengan tarif siang & malam per menit dibulatkan Rp 500, saldo member diterima di muka, makanan & minuman pada tagihan sesi, sesi tunai, utilisasi per stasiun per hari |
+| **Studio foto** | Booking paket dengan DP sebagai uang muka, faktur paket + cetak/album dengan DP diterapkan, honor fotografer lepas dengan PPh 21, batal → DP hangus, sewa kamera/lensa dengan deposit, denda terlambat & klaim kerusakan |
+| **Klinik ortodonti** | Paket behel sebagai piutang paket & pendapatan diterima di muka, DP + cicilan bulanan dengan tunggakan, pendapatan diakui per kunjungan kontrol, bracket & retainer, pasien berhenti: piutang dibatalkan, kelebihan bayar dikembalikan sesuai persen kebijakan, sisanya hangus |
+| **Kos-kosan** | Kamar per tipe, sewa bulanan (bulan pertama prorata) atau tahunan (diakui 1/12 per bulan), deposit, meteran listrik per kamar ditagihkan ulang, denda terlambat per hari dengan batas, check-out dengan sisa sewa tahunan hangus & deposit untuk kerusakan/tagihan terbuka, tingkat hunian |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -449,7 +457,8 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       tutoring [CU: bimbel & daycare], layer [CV: ayam petelur & roastery], vetart [CW: klinik hewan & galeri],
                       broker [CX: pialang asuransi & biro jasa kendaraan],
                       mbg [CY: dapur SPPG & coworking], feedlot [CZ: feedlot sapi & walet],
-                      collector [DA: pengepul hasil bumi & alat berat], assoc [DB: asosiasi profesi & beasiswa])
+                      collector [DA: pengepul hasil bumi & alat berat], assoc [DB: asosiasi profesi & beasiswa], tofu [DC: tahu/tempe & bakery],
+                      rubber [DD: karet & pembibitan], gamecenter [DE: game center & studio foto], ortho [DF: ortodonti & kos-kosan])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -683,3 +692,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Feedlot**: biaya pakan dibagi rata per ekor, bukan menurut bobot atau hari pemeliharaan; tanpa penilaian aset biologis pada nilai wajar (PSAK 69). **Walet**: alokasi biaya ke grade memakai harga acuan tetap; sarang dari panen yang berbeda tidak dapat digabung dalam satu proses grading.
 - **Pengepul**: potongan kadar air memakai rumus setara kadar standar tanpa tabel refaksi khusus pabrik; uang muka tanpa bunga/bagi hasil. **Alat berat**: PPh 23 atas sewa yang dipotong penyewa belum dimodelkan; HM per unit tanpa penggantian meter rusak.
 - **Asosiasi**: iuran tahunan untuk tahun kalender tanpa prorata anggota baru; SKP dihitung dari kehadiran seminar internal saja. **Beasiswa**: pencairan nominal tetap per semester; dana yang tidak terpakai tidak dapat dialihkan antarprogram.
+- **Pabrik tahu/tempe**: rendemen standar satu angka per produk; ampas tidak menanggung biaya produksi. **Bakery titip jual**: satu harga titip per jenis roti untuk semua toko; roti sisa yang masih layak tidak dapat dititipkan ulang ke toko lain.
+- **Kebun karet**: harga acuan bagi hasil satu angka untuk semua blok; selisih taksiran kebun dan berat kering hasil uji pabrik ditampilkan tetapi tidak dijurnal sebagai susut terpisah. **Pembibitan**: tanpa penilaian aset biologis pada nilai wajar (PSAK 69); kelompok umur dihitung dari tanggal semai batch.
+- **Game center**: satu tarif per kelas tanpa paket jam/promo; saldo member tidak kedaluwarsa. **Studio foto**: honor fotografer satu orang per booking; tanpa PPN atas jasa foto dan sewa alat.
+- **Ortodonti**: jadwal cicilan rata dengan jatuh tempo tanggal 10; tanpa denda tunggakan; persentase refund satu angka untuk semua paket. **Kos-kosan**: listrik dari meteran per bulan tanpa tarif bertingkat; sewa bulanan tanpa prorata saat check-out di tengah bulan; denda dihitung sekali per tagihan pada tanggal penagihan denda.
