@@ -357,6 +357,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Galeri seni & balai lelang** | Karya titipan dengan harga cadangan & komisi, penjualan galeri, lelang per lot (di bawah cadangan tidak laku), buyer's premium, utang hasil penjualan ke penitip yang dibayar setelah faktur pembeli lunas dengan PPh, pengembalian karya |
 | **Pialang asuransi** | Penempatan polis dengan faktur premi sebagai utang ke penanggung, rekening premi terpisah, setoran neto komisi + PPN komisi, batas setor & keterlambatan, klaim diajukan → diterima → diteruskan ke tertanggung |
 | **Biro jasa kendaraan** | Berkas perpanjangan STNK, BBN, mutasi, BPKB dengan dana titipan pajak/PNBP, pembayaran Samsat dari titipan, tahapan berkas, penyerahan dengan jasa dipotong dari titipan, sisa dikembalikan atau kekurangan ditagih |
+| **Dapur SPPG (MBG)** | Dana bantuan per periode sebagai titipan, persediaan bahan, porsi harian per lokasi penerima (≤ jumlah penerima) dengan batas biaya bahan per porsi, biaya operasional & insentif mitra dari dana, laporan pertanggungjawaban dibekukan saat periode ditutup, sisa dana disetor kembali |
+| **Coworking space** | Keanggotaan hot desk/dedicated desk/virtual office dengan deposit kartu akses, booking ruang rapat per 30 menit tanpa bentrok, kuota jam gratis, layanan surat VO, tagihan bulanan (paket + kelebihan jam + surat), non-anggota ditagih saat booking, deposit dikembalikan/hangus |
+| **Penggemukan sapi (feedlot)** | Batch bakalan per eartag dibeli per kg bobot hidup, pakan/obat/vaksin dikapitalisasi dan dibagi rata ke sapi hidup, penimbangan berkala → ADG & biaya per kg pertambahan bobot, kematian dibebankan sebesar nilai buku, penjualan per ekor dengan HPP |
+| **Sarang burung walet** | Gedung walet sebagai aset tetap, penyusutan & biaya operasional ditampung per gedung lalu dipindah ke sarang kotor saat panen, pembersihan & grading (mangkok/sudut/patahan) dengan susut berat dan alokasi biaya menurut nilai jual, penjualan lokal/ekspor dengan HPP FIFO |
+| **Pengepul hasil bumi** | Uang muka panen per petani, penimbangan dengan potongan kadar air (setara kadar standar) & kotoran, pelunasan otomatis dipotong uang muka, stok harga rata-rata per komoditas, susut simpan dari opname, penjualan ke pabrik |
+| **Rental alat berat** | Unit dengan hour meter, kontrak per jam dengan minimum jam/bulan (prorata hari sewa, dikurangi breakdown), skema wet/dry untuk operator & BBM, mobilisasi & demobilisasi, tagihan bulanan, utilisasi, ketersediaan & laba kotor per unit |
+| **Asosiasi profesi** | Iuran tahunan per kelas anggota diterima di muka & diakui bulanan (iuran susulan langsung mengejar), status aktif/masa tenggang/lewat, seminar tarif anggota/umum dengan kuota, SKP hanya untuk peserta hadir, uji kompetensi → sertifikat bermasa berlaku, perpanjangan bersyarat SKP |
+| **Yayasan beasiswa** | Dana terikat per program & donatur setelah hak pengelola, penerima per program, pencairan per semester bersyarat IPK minimal (dihentikan tanpa pencairan bila tidak memenuhi), batas sisa dana program, laporan penggunaan dana per donatur |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -439,7 +447,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       refill [CQ: agen LPG & depot air minum], auction [CR: TPI & RPH], condo [CS: apartemen & SPKLU],
                       funeral [CT: rumah duka & P3MI],
                       tutoring [CU: bimbel & daycare], layer [CV: ayam petelur & roastery], vetart [CW: klinik hewan & galeri],
-                      broker [CX: pialang asuransi & biro jasa kendaraan])
+                      broker [CX: pialang asuransi & biro jasa kendaraan],
+                      mbg [CY: dapur SPPG & coworking], feedlot [CZ: feedlot sapi & walet],
+                      collector [DA: pengepul hasil bumi & alat berat], assoc [DB: asosiasi profesi & beasiswa])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -669,3 +679,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Ayam petelur**: pullet dibeli siap bertelur (fase pemeliharaan/grower tidak dimodelkan); deplesi masuk HPP langsung, bukan ke biaya persediaan telur; satu persediaan pakan untuk semua kandang. **Roastery**: biaya gas/tenaga sangrai tidak dikapitalisasi ke kopi sangrai; tanpa blend dari beberapa lot.
 - **Klinik hewan**: rekam medis tanpa lampiran (foto/hasil lab); satu tarif pet hotel per jenis hewan. **Galeri**: jenis potongan PPh mengikuti karya pertama penitip saat pembayaran; buyer's premium tanpa PPN.
 - **Pialang asuransi**: PPh 23 atas komisi yang dipotong penanggung belum dimodelkan; premi dibayar penuh tanpa cicilan. **Biro jasa**: biaya pembayaran Samsat yang melebihi titipan sementara tampil sebagai saldo negatif titipan sampai berkas diserahkan.
+- **Dapur SPPG**: satu batas biaya bahan per porsi untuk semua jenis penerima; pemakaian bahan dicatat sebagai nilai total, bukan per bahan/menu. **Coworking**: kuota jam tidak terbawa ke bulan berikutnya; paket tanpa prorata untuk anggota yang masuk atau berhenti di tengah bulan.
+- **Feedlot**: biaya pakan dibagi rata per ekor, bukan menurut bobot atau hari pemeliharaan; tanpa penilaian aset biologis pada nilai wajar (PSAK 69). **Walet**: alokasi biaya ke grade memakai harga acuan tetap; sarang dari panen yang berbeda tidak dapat digabung dalam satu proses grading.
+- **Pengepul**: potongan kadar air memakai rumus setara kadar standar tanpa tabel refaksi khusus pabrik; uang muka tanpa bunga/bagi hasil. **Alat berat**: PPh 23 atas sewa yang dipotong penyewa belum dimodelkan; HM per unit tanpa penggantian meter rusak.
+- **Asosiasi**: iuran tahunan untuk tahun kalender tanpa prorata anggota baru; SKP dihitung dari kehadiran seminar internal saja. **Beasiswa**: pencairan nominal tetap per semester; dana yang tidak terpakai tidak dapat dialihkan antarprogram.
