@@ -373,6 +373,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Studio foto** | Booking paket dengan DP sebagai uang muka, faktur paket + cetak/album dengan DP diterapkan, honor fotografer lepas dengan PPh 21, batal → DP hangus, sewa kamera/lensa dengan deposit, denda terlambat & klaim kerusakan |
 | **Klinik ortodonti** | Paket behel sebagai piutang paket & pendapatan diterima di muka, DP + cicilan bulanan dengan tunggakan, pendapatan diakui per kunjungan kontrol, bracket & retainer, pasien berhenti: piutang dibatalkan, kelebihan bayar dikembalikan sesuai persen kebijakan, sisanya hangus |
 | **Kos-kosan** | Kamar per tipe, sewa bulanan (bulan pertama prorata) atau tahunan (diakui 1/12 per bulan), deposit, meteran listrik per kamar ditagihkan ulang, denda terlambat per hari dengan batas, check-out dengan sisa sewa tahunan hangus & deposit untuk kerusakan/tagihan terbuka, tingkat hunian |
+| **Tambak udang** | Kolam & siklus tebar benur, stok pakan & benur, pakan harian per kolam, biaya langsung dikapitalisasi ke aset biologis, sampling ABW/SR untuk biomassa, panen parsial/total dengan harga per size, HPP proporsional biomassa, FCR/SR/DOC saat tutup siklus, gagal panen ke rugi |
+| **Hidroponik** | Rak dengan lubang tanam, siklus tanam per rak dengan benih, rockwool & nutrisi dikapitalisasi, panen per kg ke persediaan (rata-rata), penjualan B2B, langganan sayur mingguan dibayar di muka & dihentikan dengan refund sisa, afkir dibebankan |
+| **Penggergajian kayu** | Pembelian log per dokumen angkutan (nomor unik), proses gergaji dengan alokasi biaya bersama per m³ × harga grade, penjualan papan/balok, penjualan limbah (serbuk/sebetan), jasa gergaji |
+| **Mebel custom** | Pesanan dengan DP, tahapan produksi berurutan, pemakaian kayu dari stok sawmill ke barang dalam proses, serah terima memotong DP & membentuk provisi garansi 2%/12 bulan, klaim garansi memakai provisi, pelepasan provisi kedaluwarsa |
+| **Pesantren** | Data santri, tagihan bulanan syahriah & makan, uang pangkal diakui bertahap selama masa studi, tabungan santri, saldo kantin dengan batas belanja harian, keluar dengan sisa uang pangkal diakui & tabungan/kantin dikembalikan |
+| **Keuangan masjid** | Dana bebas & dana pembangunan terpisah, infaq Jumat/kotak dengan dua saksi berbeda, belanja operasional & honor, aset pembangunan, laporan mingguan 7 hari, progres target pembangunan, saldo dana tidak boleh negatif termasuk untuk transaksi mundur |
+| **Desa wisata** | Tiket harian dewasa/anak, retribusi daerah dari bruto, bagi hasil ke pemilik lahan/kas desa/Pokdarwis dari neto, homestay milik warga dengan komisi & utang ke pemilik, paket wisata dengan biaya, laporan kunjungan bulanan |
+| **Cold storage & pabrik es** | Sewa per pallet per hari dengan kapasitas, denda pallet lewat rencana ambil, tagihan bulanan setelah akhir bulan, produksi es balok dengan biaya listrik per kWh, HPP rata-rata, susut leleh, penjualan es |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -458,7 +466,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       broker [CX: pialang asuransi & biro jasa kendaraan],
                       mbg [CY: dapur SPPG & coworking], feedlot [CZ: feedlot sapi & walet],
                       collector [DA: pengepul hasil bumi & alat berat], assoc [DB: asosiasi profesi & beasiswa], tofu [DC: tahu/tempe & bakery],
-                      rubber [DD: karet & pembibitan], gamecenter [DE: game center & studio foto], ortho [DF: ortodonti & kos-kosan])
+                      rubber [DD: karet & pembibitan], gamecenter [DE: game center & studio foto], ortho [DF: ortodonti & kos-kosan],
+                      shrimp [DG: tambak udang & hidroponik], sawmill [DH: sawmill & mebel], pesantren [DI: pesantren & masjid],
+                      coldchain [DJ: desa wisata & cold storage])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -696,3 +706,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Kebun karet**: harga acuan bagi hasil satu angka untuk semua blok; selisih taksiran kebun dan berat kering hasil uji pabrik ditampilkan tetapi tidak dijurnal sebagai susut terpisah. **Pembibitan**: tanpa penilaian aset biologis pada nilai wajar (PSAK 69); kelompok umur dihitung dari tanggal semai batch.
 - **Game center**: satu tarif per kelas tanpa paket jam/promo; saldo member tidak kedaluwarsa. **Studio foto**: honor fotografer satu orang per booking; tanpa PPN atas jasa foto dan sewa alat.
 - **Ortodonti**: jadwal cicilan rata dengan jatuh tempo tanggal 10; tanpa denda tunggakan; persentase refund satu angka untuk semua paket. **Kos-kosan**: listrik dari meteran per bulan tanpa tarif bertingkat; sewa bulanan tanpa prorata saat check-out di tengah bulan; denda dihitung sekali per tagihan pada tanggal penagihan denda.
+- **Tambak udang**: biomassa hanya dari sampling terakhir dikurangi panen setelahnya; tanpa penilaian aset biologis pada nilai wajar (PSAK 69); satu persediaan pakan untuk semua kolam. **Hidroponik**: listrik & tenaga kerja tidak dialokasikan ke siklus tanam; satu rak hanya satu siklus berjalan; langganan tanpa jeda/cuti.
+- **Penggergajian kayu**: rendemen dan harga grade satu angka per grade; grade terakhir menampung selisih pembulatan alokasi. **Mebel custom**: provisi garansi satu persentase untuk semua pesanan; tanpa PPN atas pesanan.
+- **Pesantren**: satu tarif syahriah & makan untuk semua santri tanpa beasiswa/potongan; uang pangkal dibagi rata per bulan masa studi. **Keuangan masjid**: dua dana (bebas & pembangunan) tanpa dana terikat lain seperti zakat; tanpa laporan ISAK 35 lengkap.
+- **Desa wisata**: satu tarif tiket dewasa/anak tanpa tarif hari libur; porsi bagi hasil tetap dari neto. **Cold storage**: tarif sewa satu angka untuk semua jenis barang/suhu; biaya listrik ruang pendingin tidak dialokasikan ke pelanggan.
