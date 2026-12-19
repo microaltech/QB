@@ -1,0 +1,87 @@
+'use strict';
+/* =========================================================
+   Perbankan, Bagan Akun, Register akun, Jurnal, Pajak
+   ========================================================= */
+function registerRows(acctId, from, to) {
+  const a = getAcct(acctId);
+  const sign = isDebitNormal(a.type) ? 1 : -1;
+  let run = from ? acctBalance(acctId, null, addDays(from, -1)) : 0;
+  const opening = run;
+  const rows = [];
+  for (const p of ledger()) {
+    if (p.acct !== acctId) continue;
+    if (from && p.date < from) continue;
+    if (to && p.date > to) continue;
+    run = round2(run + sign * (p.dr - p.cr));
+    rows.push({ ...p, bal: run });
+  }
+  return { opening, rows: rows.reverse() };
+}
+function registerTable(acctId, params, { bankStyle = false } = {}) {
+  const p = params.p || 'last12';
+  const { from, to } = p === 'custom' ? { from: params.from, to: params.to } : periodRange(p);
+  const q = (params.q || '').toLowerCase();
+  const { opening, rows } = registerRows(acctId, from, to);
+  const list = rows.filter(r => !q || [r.name, r.num, r.memo].some(x => String(x || '').toLowerCase().includes(q)));
+  const a = getAcct(acctId);
+  const recMap = bankStyle ? reconciledMap(acctId) : null, fed = bankStyle ? matchedKeys(acctId) : null;
+  const recCol = bankStyle ? [{ h: '<span title="R = direkonsiliasi, C = cocok dengan mutasi bank">✓</span>', cls: 'center', f: r => { const k = r.type + ':' + r.id; return recMap.has(k) ? '<span class="rc rc-r" title="Direkonsiliasi">R</span>' : fed.has(k) ? '<span class="rc rc-c" title="Cocok dengan mutasi bank">C</span>' : ''; } }] : [];
+  const debitLbl = bankStyle ? (a.type === 'cc' ? 'Pembayaran' : 'Setoran') : 'Debit';
+  const creditLbl = bankStyle ? (a.type === 'cc' ? 'Tagihan' : 'Penarikan') : 'Kredit';
+  return `<div class="filters" data-filters>${periodSelect('p', p, ['all', 'this_month', 'last_month', 'last30', 'this_quarter', 'this_year', 'last_year', 'last12', 'custom'])}
+    ${p === 'custom' ? `<input class="input" type="date" name="from" value="${params.from || ''}"><input class="input" type="date" name="to" value="${params.to || ''}">` : ''}
+    <input class="input search" name="q" placeholder="Cari nama / nomor / memo" value="${esc(params.q || '')}"></div>` +
+    dataTable([
+      { h: 'Tanggal', f: r => fmtDate(r.date) },
+      { h: 'Jenis / No.', f: r => `<a href="#" data-open="${r.type}" data-id="${r.id}">${TXN_TYPES[r.type].label}</a> <span class="muted">${esc(r.num || '')}</span>` },
+      { h: 'Nama', f: r => esc(r.name) },
+      { h: 'Memo', cls: 'muted ellipsis', f: r => esc(r.memo) },
+      { h: debitLbl, cls: 'num', f: r => r.dr ? money(r.dr) : '' },
+      { h: creditLbl, cls: 'num', f: r => r.cr ? money(r.cr) : '' },
+      ...recCol,
+      { h: 'Saldo', cls: 'num', f: r => `<span class="${r.bal < 0 ? 'neg' : ''}">${money(r.bal)}</span>` },
+    ], list, { empty: 'Tidak ada transaksi pada periode ini.', foot: from && from > '1900-01-01' ? `<tr><td colspan="${6 + recCol.length}" class="muted">Saldo awal per ${fmtDate(from)}</td><td class="num">${money(opening)}</td></tr>` : '' });
+}
+
+function pageAccounts(params) {
+  const q = (params.q || '').toLowerCase();
+  const bal = balancesMap();
+  const list = DB.accounts.filter(a => (params.inactive === '1' || a.active !== false) && (!params.type || a.type === params.type) && (!q || [a.name, a.code, a.desc].some(x => String(x || '').toLowerCase().includes(q))));
+  const order = Object.fromEntries(ACCOUNT_TYPES.map((t, i) => [t.key, i]));
+  list.sort((a, b) => order[a.type] - order[b.type] || String(a.code).localeCompare(String(b.code)));
+  const plType = t => ['income', 'oi', 'cogs', 'expense', 'oe'].includes(t);
+  return pageHead('Bagan Akun', `<button class="btn" data-new="journal">Jurnal umum</button><button class="btn primary" data-acct-new>${icon('plus', 16)} Akun baru</button>`) +
+    tabs(ACCT_TABS, '#/accounts') +
+    `<div class="filters" data-filters>
+      <select class="input" name="type"><option value="">Semua tipe</option>${ACCOUNT_TYPES.map(t => `<option value="${t.key}" ${params.type === t.key ? 'selected' : ''}>${t.label}</option>`).join('')}</select>
+      <input class="input search" name="q" placeholder="Cari nama atau kode akun" value="${esc(params.q || '')}">
+      <label class="check"><input type="checkbox" name="inactive" value="1" ${params.inactive === '1' ? 'checked' : ''}> Tampilkan nonaktif</label>
+    </div>` +
+    dataTable([
+      { h: 'Kode', f: a => esc(a.code) },
+      { h: 'Nama', f: a => `<a href="#/account/${a.id}"><b>${esc(a.name)}</b></a>${a.sys ? ' <span class="pill">Sistem</span>' : ''}${a.active === false ? ' <span class="pill">Nonaktif</span>' : ''}${a.desc ? `<div class="muted small">${esc(a.desc)}</div>` : ''}` },
+      { h: 'Tipe', f: a => ATYPE[a.type].label },
+      { h: 'Saldo', cls: 'num', f: a => plType(a.type) ? `<span class="muted" title="Akun laba rugi: total sepanjang waktu">${money(bal[a.id])}</span>` : `<span class="${bal[a.id] < 0 ? 'neg' : ''}">${money(bal[a.id])}</span>` },
+      { h: 'Tindakan', cls: 'right', f: a => `<a class="btn sm link" href="#/account/${a.id}">${['bank', 'cc'].includes(a.type) ? 'Lihat register' : 'Riwayat'}</a><button class="btn sm link" data-acct-edit="${a.id}">Ubah</button>${!a.sys && !ledger().some(p => p.acct === a.id) ? `<button class="btn sm link danger-text" data-acct-del="${a.id}">Hapus</button>` : ''}` },
+    ], list);
+}
+function pageAccount(id, params) {
+  const a = getAcct(id);
+  if (!a) return `<div class="empty">Akun tidak ditemukan.</div>`;
+  return `<div class="crumbs"><a href="#/accounts">Bagan Akun</a> ›</div>` +
+    pageHead(esc(a.name), `<button class="btn" data-acct-edit="${a.id}">${icon('edit', 16)} Ubah</button>`, `${esc(a.code)} · ${ATYPE[a.type].label} · Saldo saat ini <b>${money(acctBalance(id))}</b>`) +
+    registerTable(id, params, { bankStyle: ['bank', 'cc'].includes(a.type) });
+}
+function pageJournals(params) {
+  const rows = DB.journals.filter(j => { const { from, to } = periodRange(params.p || 'all'); return j.date >= from && j.date <= to; }).sort((a, b) => b.date.localeCompare(a.date));
+  return pageHead('Jurnal Umum', `<button class="btn primary" data-new="journal">${icon('plus', 16)} Jurnal baru</button>`) +
+    tabs(ACCT_TABS, '#/journals') +
+    `<div class="filters" data-filters>${periodSelect('p', params.p || 'all', ['all', 'this_month', 'last_month', 'this_quarter', 'this_year', 'last_year'])}</div>` +
+    dataTable([
+      { h: 'Tanggal', f: j => fmtDate(j.date) },
+      { h: 'No.', f: j => `<a href="#" data-open="journal" data-id="${j.id}">${esc(j.number)}</a>` },
+      { h: 'Memo', f: j => esc(j.memo) + (j.depMonth ? ' <span class="pill">Penyusutan otomatis</span>' : '') + (j.recurringId ? ' <span class="pill">Berulang</span>' : '') },
+      { h: 'Akun', cls: 'muted small', f: j => j.lines.map(l => esc(acctName(l.acct))).slice(0, 3).join(', ') + (j.lines.length > 3 ? ` +${j.lines.length - 3}` : '') },
+      { h: 'Jumlah', cls: 'num', f: j => money(sum(j.lines, l => l.debit)) },
+    ], rows, { empty: 'Belum ada jurnal umum.' });
+}
