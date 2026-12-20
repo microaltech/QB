@@ -381,6 +381,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Keuangan masjid** | Dana bebas & dana pembangunan terpisah, infaq Jumat/kotak dengan dua saksi berbeda, belanja operasional & honor, aset pembangunan, laporan mingguan 7 hari, progres target pembangunan, saldo dana tidak boleh negatif termasuk untuk transaksi mundur |
 | **Desa wisata** | Tiket harian dewasa/anak, retribusi daerah dari bruto, bagi hasil ke pemilik lahan/kas desa/Pokdarwis dari neto, homestay milik warga dengan komisi & utang ke pemilik, paket wisata dengan biaya, laporan kunjungan bulanan |
 | **Cold storage & pabrik es** | Sewa per pallet per hari dengan kapasitas, denda pallet lewat rencana ambil, tagihan bulanan setelah akhir bulan, produksi es balok dengan biaya listrik per kWh, HPP rata-rata, susut leleh, penjualan es |
+| **Jamur tiram** | Batch baglog dengan serbuk, bekatul, bibit & sterilisasi dikapitalisasi, baglog kontaminasi dibebankan pada biaya rata-rata, panen bertahap dengan biaya menurut sisa taksiran hasil, afkir baglog, penjualan & jamur busuk dengan HPP rata-rata |
+| **Lebah madu** | Lokasi angon, mutasi koloni (beli, pecah koloni, pindah, mati) dengan cek jumlah untuk transaksi mundur, sewa lahan & pakan gula ditampung per lokasi lalu ke madu saat panen, kadar air dengan batas SNI, propolis & bee pollen, pembotolan per ukuran, penjualan madu botol |
+| **Penyulingan minyak atsiri** | Pembelian daun per kg kering (rata-rata), suling per batch dengan bahan bakar & tenaga, rendemen & kadar PA per lot, jual langsung, titip eksportir dengan harga dasar ± selisih per poin PA hasil uji lab, pengembalian di bawah PA minimum |
+| **Batik tulis** | Persediaan kain mori, malam & pewarna, tahap berurutan pola–canting–pewarnaan–pelorodan dengan upah borongan pembatik & utang upah, grade A pada biaya dan grade B pada nilai realisasi bersih, jual langsung, titip galeri dengan komisi |
+| **Batako & paving** | Semen, pasir & abu batu (rata-rata, cek stok mundur), produksi per cetakan ke produk dalam masa curing, lepas curing dengan susut pecah, penjualan per biji/m² dengan ongkos kirim per rit |
+| **Galian C** | Tiket rit per truk & material (volume = rit × kapasitas bak), Pajak MBLB per m³ dari nilai pasar disetor setelah akhir bulan, provisi reklamasi per m³ & pemakaiannya, biaya alat berat dialokasikan ke HPP per m³ saat tutup bulan |
+| **Dive center** | Booking trip dengan DP diterapkan ke faktur, BBM kapal & honor dive guide, batal cuaca (jadwal ulang/refund) atau DP hangus bila dibatalkan tamu, kursus dengan biaya & nomor sertifikat, alat selam dengan inspeksi visual & uji hidrostatik tabung yang membatasi penyewaan |
+| **Sekolah mengemudi** | Paket jam dibayar di muka diakui per sesi, honor instruktur per jam ke utang honor, biaya per mobil latih (per jam), titipan biaya ujian SIM dengan sisa dikembalikan, paket mengulang untuk yang tidak lulus, berhenti dengan sisa paket hangus |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -468,7 +476,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       collector [DA: pengepul hasil bumi & alat berat], assoc [DB: asosiasi profesi & beasiswa], tofu [DC: tahu/tempe & bakery],
                       rubber [DD: karet & pembibitan], gamecenter [DE: game center & studio foto], ortho [DF: ortodonti & kos-kosan],
                       shrimp [DG: tambak udang & hidroponik], sawmill [DH: sawmill & mebel], pesantren [DI: pesantren & masjid],
-                      coldchain [DJ: desa wisata & cold storage])
+                      coldchain [DJ: desa wisata & cold storage],
+                      mushroom [DK: jamur tiram & lebah madu], atsiri [DL: minyak atsiri & batik tulis], quarry [DM: batako/paving & galian C],
+                      dive [DN: dive center & sekolah mengemudi])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -710,3 +720,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Penggergajian kayu**: rendemen dan harga grade satu angka per grade; grade terakhir menampung selisih pembulatan alokasi. **Mebel custom**: provisi garansi satu persentase untuk semua pesanan; tanpa PPN atas pesanan.
 - **Pesantren**: satu tarif syahriah & makan untuk semua santri tanpa beasiswa/potongan; uang pangkal dibagi rata per bulan masa studi. **Keuangan masjid**: dua dana (bebas & pembangunan) tanpa dana terikat lain seperti zakat; tanpa laporan ISAK 35 lengkap.
 - **Desa wisata**: satu tarif tiket dewasa/anak tanpa tarif hari libur; porsi bagi hasil tetap dari neto. **Cold storage**: tarif sewa satu angka untuk semua jenis barang/suhu; biaya listrik ruang pendingin tidak dialokasikan ke pelanggan.
+- **Jamur tiram**: taksiran hasil per baglog satu angka per batch; tanpa jadwal masa produktif otomatis (afkir dicatat manual). **Lebah madu**: pecah koloni tidak menambah nilai aset; nilai koloni mati memakai rata-rata semua lokasi; madu di atas batas kadar air hanya ditandai, tidak dipisahkan stoknya.
+- **Minyak atsiri**: harga titipan linier per poin PA tanpa tabel harga eksportir; biaya uji lab tidak dicatat terpisah. **Batik tulis**: satu lembar kain mori per batik; tahap pewarnaan tidak dapat diulang; komisi galeri satu persentase per titipan.
+- **Batako & paving**: pemakaian bahan dicatat aktual per cetakan tanpa resep standar; biaya truk pengiriman dicatat sebagai beban biasa. **Galian C**: material yang ditambang dianggap langsung terjual (tanpa stockpile); biaya alat berat dibagi rata per m³ untuk semua jenis material.
+- **Dive center**: satu harga per peserta per trip tanpa paket kamar/makan; sewa alat tanpa deposit. **Sekolah mengemudi**: tanpa jadwal/booking slot mobil; titipan ujian satu nominal untuk semua golongan SIM.
