@@ -389,6 +389,14 @@ Membuka `index.html` langsung (atau lewat server statis biasa) tetap berfungsi s
 | **Galian C** | Tiket rit per truk & material (volume = rit × kapasitas bak), Pajak MBLB per m³ dari nilai pasar disetor setelah akhir bulan, provisi reklamasi per m³ & pemakaiannya, biaya alat berat dialokasikan ke HPP per m³ saat tutup bulan |
 | **Dive center** | Booking trip dengan DP diterapkan ke faktur, BBM kapal & honor dive guide, batal cuaca (jadwal ulang/refund) atau DP hangus bila dibatalkan tamu, kursus dengan biaya & nomor sertifikat, alat selam dengan inspeksi visual & uji hidrostatik tabung yang membatasi penyewaan |
 | **Sekolah mengemudi** | Paket jam dibayar di muka diakui per sesi, honor instruktur per jam ke utang honor, biaya per mobil latih (per jam), titipan biaya ujian SIM dengan sisa dikembalikan, paket mengulang untuk yang tidak lulus, berhenti dengan sisa paket hangus |
+| **Garam rakyat** | Petak tambak milik sendiri atau sewa bagi hasil, musim per petak dengan biaya geomembran & tenaga, panen per kualitas K1/K2/K3, tutup musim membentuk utang bagi hasil (% × nilai panen pada harga acuan) dan mengalokasikan biaya menurut nilai jual relatif, opname susut gudang, jual ke pabrik atau simpan |
+| **Ikan asin & kerupuk** | Bahan basah (ikan, adonan tapioka) rata-rata dengan cek stok mundur, batch jemur dengan garam/bumbu & upah jemur, rendemen & susut kadar air, kadar air di atas batas tidak dapat diselesaikan (jemur ulang atau tolak & bebankan), penjualan per kg |
+| **Aqiqah & qurban** | Hewan per eartag (kambing/domba utuh, sapi 7 bagian), paket aqiqah dengan DP & jumlah ekor menurut jenis kelamin anak, kirim dengan HPP per ekor & biaya masak/antar, tabungan qurban sebagai titipan sampai Iduladha, alokasi hewan/patungan dengan pelunasan kekurangan atau pengembalian kelebihan, biaya potong & distribusi, batal tabungan |
+| **Penetasan telur** | Telur tetas rata-rata, setting ke mesin dengan biaya listrik, candling pada hari ke-n dengan telur infertil dijual konsumsi, menetas dengan daya tetas (DOC ÷ telur fertil), DOC afkir dibebankan, HPP per DOC, jasa tetas telur milik peternak ditagih per butir |
+| **Maggot BSF & kompos** | Penerimaan sampah organik dengan tipping fee per kg, stok sampah dengan cek mundur, siklus biopond (bibit larva, tenaga, pakan tambahan), panen dialokasikan ke maggot segar, maggot dikeringkan & kasgot menurut nilai jual, biaya pengeringan, rasio biokonversi |
+| **Daur ulang plastik** | Plastik bekas per jenis PET/HDPE/PP (rata-rata), proses sortir-cuci-cacah ke flakes atau pelet grade A/B dengan susut, listrik per kWh & upah dialokasikan menurut harga acuan grade, persediaan per jenis/bentuk/grade, penjualan ke pabrik |
+| **Instalasi panel surya** | Persediaan panel/inverter/baterai/BOS, penawaran per kWp dengan biaya survei serta estimasi produksi, penghematan & masa balik modal, DP, komponen & upah ke proyek dalam pengerjaan, serah terima dengan provisi garansi & jadwal cicilan, klaim garansi melebihi provisi dibebankan |
+| **Sumur bor** | Kontrak per meter dengan jaminan debit dan ketentuan titik kering (ditanggung kontraktor atau ditagih), DP, log bor per titik dengan sewa rig & pipa/casing dari persediaan, serah terima hanya bila uji debit memenuhi jaminan, provisi & klaim garansi debit |
 | **Pengaturan** | Profil perusahaan, NPWP, tarif & nama pajak, syarat default, awal tahun buku, mata uang, rentang NSFP, instruksi pembayaran, tutup buku, pengguna & peran, riwayat aktivitas, profil & ganti password |
 
 Lainnya: tombol **+ Baru** global, pencarian global (tekan `/`), `Ctrl+S` untuk menyimpan formulir, tampilan responsif untuk ponsel.
@@ -478,7 +486,9 @@ js/pages/*.js         halaman (dasbor, penjualan, pengeluaran, akuntansi, lapora
                       shrimp [DG: tambak udang & hidroponik], sawmill [DH: sawmill & mebel], pesantren [DI: pesantren & masjid],
                       coldchain [DJ: desa wisata & cold storage],
                       mushroom [DK: jamur tiram & lebah madu], atsiri [DL: minyak atsiri & batik tulis], quarry [DM: batako/paving & galian C],
-                      dive [DN: dive center & sekolah mengemudi])
+                      dive [DN: dive center & sekolah mengemudi], salt [DO: garam rakyat & ikan asin/kerupuk],
+                      aqiqah [DP: aqiqah/qurban & penetasan telur], maggot [DQ: maggot BSF & daur ulang plastik],
+                      solar [DR: panel surya & sumur bor])
 server/dataroom.js    ruang data investor (tautan /dr/:token)
 server/whistle.js     saluran pelaporan pelanggaran (tautan publik /wb/:token)
 server/confirm.js     konfirmasi saldo pihak ketiga (tautan publik /konf/:token)
@@ -724,3 +734,7 @@ Data akuntansi disimpan per catatan (`records`: faktur, pembayaran, akun, pelang
 - **Minyak atsiri**: harga titipan linier per poin PA tanpa tabel harga eksportir; biaya uji lab tidak dicatat terpisah. **Batik tulis**: satu lembar kain mori per batik; tahap pewarnaan tidak dapat diulang; komisi galeri satu persentase per titipan.
 - **Batako & paving**: pemakaian bahan dicatat aktual per cetakan tanpa resep standar; biaya truk pengiriman dicatat sebagai beban biasa. **Galian C**: material yang ditambang dianggap langsung terjual (tanpa stockpile); biaya alat berat dibagi rata per m³ untuk semua jenis material.
 - **Dive center**: satu harga per peserta per trip tanpa paket kamar/makan; sewa alat tanpa deposit. **Sekolah mengemudi**: tanpa jadwal/booking slot mobil; titipan ujian satu nominal untuk semua golongan SIM.
+- **Garam rakyat**: harga acuan satu angka per kualitas untuk bagi hasil & alokasi; bagi hasil dibayar tunai (tanpa bagi hasil natura). **Ikan asin & kerupuk**: satu jenis bahan basah per produk; batch ditolak seluruhnya (tanpa penolakan sebagian).
+- **Aqiqah & qurban**: tanpa kematian/penyusutan hewan sebelum dipakai; Iduladha diisi manual per penabung; HPP patungan sapi dibagi rata per bagian. **Penetasan telur**: telur infertil dijual tunai tanpa faktur; biaya batch dibagi rata ke DOC baik dan afkir; tanpa sortir jenis kelamin DOC.
+- **Maggot BSF**: sampah organik tidak bernilai persediaan; satu biopond satu siklus berjalan; maggot segar tanpa umur simpan. **Daur ulang plastik**: dua grade per proses; susut tidak dijual sebagai residu; harga acuan grade sama untuk semua jenis plastik.
+- **Panel surya**: cicilan hanya jadwal informasi pada satu faktur (tanpa bunga); estimasi penghematan memakai satu tarif listrik dan produksi tetap per kWp. **Sumur bor**: hanya satu titik berair per kontrak; pipa di titik kering dianggap tidak dapat diangkat kembali; tagihan memakai meter aktual, bukan target kedalaman.
