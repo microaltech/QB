@@ -1,0 +1,137 @@
+/* =========================================================
+   Batch DQ — Budidaya maggot BSF & kompos, daur ulang plastik
+   1. Maggot BSF: penerimaan sampah organik dengan tipping fee per kg (ditagih ke pengirim) masuk stok
+      sampah (kg, tanpa biaya); siklus biopond menampung bibit larva, pakan sampah + pakan tambahan
+      (dedak) dan tenaga; panen mengalokasikan biaya siklus ke maggot segar, maggot untuk dikeringkan,
+      dan kasgot menurut nilai jual relatif; biaya pengeringan ditambahkan ke maggot kering; rasio
+      biokonversi = maggot segar ÷ pakan; persediaan per produk dengan HPP rata-rata
+   2. Daur ulang plastik: pembelian plastik bekas per jenis (PET/HDPE/PP) dengan HPP rata-rata;
+      proses sortir-cuci-cacah (flakes) atau pelet: input kg → output per grade A/B, susut kotoran/label/
+      air dihitung, biaya bahan + listrik mesin + upah dialokasikan ke grade menurut harga acuan;
+      persediaan per jenis/bentuk/grade dan penjualan ke pabrik
+   ========================================================= */
+Object.assign(IND_MODS, {
+  bsf: ['Maggot BSF & kompos', 'Tipping fee sampah organik per kg, siklus biopond, konversi pakan → maggot, maggot segar/kering, kasgot sebagai produk sampingan.', '#/maggot'],
+  plr: ['Daur ulang plastik', 'Beli plastik bekas per jenis, sortir-cuci-cacah dengan susut, flakes/pelet per grade, listrik mesin, jual ke pabrik.', '#/plastic-recycle'],
+});
+Object.assign(IND_ACCTS, {
+  bsf: [['1-1324', 'Biopond Maggot dalam Proses', 'oca', 'bsf_wip'], ['1-1325', 'Persediaan Maggot & Kasgot', 'oca', 'bsf_fg'], ['4-4185', 'Pendapatan Tipping Fee Sampah', 'income', 'bsf_tip'], ['4-4186', 'Penjualan Maggot', 'income', 'bsf_sale'], ['4-4187', 'Penjualan Kasgot & Kompos', 'income', 'bsf_by'], ['5-5112', 'HPP Maggot & Kasgot', 'cogs', 'bsf_cogs']],
+  plr: [['1-1326', 'Persediaan Plastik Bekas', 'oca', 'plr_raw'], ['1-1327', 'Persediaan Flakes & Pelet', 'oca', 'plr_fg'], ['4-4188', 'Penjualan Flakes & Pelet', 'income', 'plr_sale'], ['5-5113', 'HPP Flakes & Pelet', 'cogs', 'plr_cogs']],
+});
+const bsfA = k => sysAcct(k)?.id || '';
+const bsfJ = (date, memo, lines, extra, alloc) => ({ id: uid(), number: alloc('journal'), date, memo, created: new Date().toISOString(), ...extra, lines: lines.map(l => ({ ...l, debit: round2(l.debit || 0), credit: round2(l.credit || 0) })).filter(l => l.debit || l.credit) });
+
+/* ---------- Maggot BSF ---------- */
+const BSF_DEF = { tipFee: 150, products: { fresh: ['Maggot segar', 7000, 'bsf_sale'], dry: ['Maggot kering', 45000, 'bsf_sale'], kasgot: ['Kasgot (kompos)', 1500, 'bsf_by'] } };
+const bsfCfg = () => { const c = DB.company.bsf || {}; return { ...BSF_DEF, ...c, products: { ...BSF_DEF.products, ...(c.products || {}) } }; };
+const bsfWasteE = () => DB.bsfWaste.map(w => ({ date: w.date, t: w.kg > 0 ? 0 : 1, q: w.kg, v: 0 }));
+const bsfWaste = (upto = '9999-12-31') => udgAvg(bsfWasteE().filter(e => e.date <= upto)).qty;
+function bsfIntakeOps({ date, customerId, kg, fee }, alloc = numberAllocator(), cfg = bsfCfg()) {
+  const q = round2(num(kg)), f = fee === '' || fee == null ? num(cfg.tipFee) : round2(num(fee)); if (!(q > 0)) throw new Error('Isi berat sampah'); if (f < 0) throw new Error('Tipping fee tidak boleh negatif'); if (f > 0 && !customerId) throw new Error('Pilih pengirim sampah');
+  const w = { id: uid(), date, customerId: customerId || '', kg: q, fee: f }, ops = [];
+  if (f > 0) { const inv = ind3Inv(customerId, date, [{ itemId: '', desc: `Tipping fee sampah organik ${_nf.format(q)} kg`, qty: q, rate: f, taxable: false, incAcct: bsfA('bsf_tip') }], { taxRate: 0 }, alloc); w.invoiceId = inv.id; ops.push({ coll: 'invoices', data: inv }); }
+  return [...ops, { coll: 'bsfWaste', data: w }];
+}
+function bsfCycleOps({ date, pond, seed, labor, bank }, alloc = numberAllocator()) {
+  const p = (pond || '').trim(), s = round2(num(seed)), l = round2(num(labor)); if (!p) throw new Error('Isi nama biopond'); if (DB.bsfCycles.some(c => c.pond.toLowerCase() === p.toLowerCase() && c.status === 'open')) throw new Error(`Biopond ${p} masih berjalan`); if (s < 0 || l < 0) throw new Error('Biaya tidak boleh negatif'); if (s + l > 0 && !bank) throw new Error('Pilih akun kas');
+  const c = { id: uid(), number: `BSF-${String(DB.bsfCycles.length + 1).padStart(4, '0')}`, date, pond: p, seed: s, labor: l, status: 'open' };
+  return [...(s + l > 0 ? [{ coll: 'journals', data: bsfJ(date, `Mulai siklus ${c.number} ${p}: bibit larva & tenaga`, [{ acct: bsfA('bsf_wip'), debit: round2(s + l) }, { acct: bank, credit: round2(s + l) }], { bsfCycleId: c.id }, alloc) }] : []), { coll: 'bsfCycles', data: c }];
+}
+function bsfFeedOps(c, { date, waste, extraKg, extraCost, bank }, alloc = numberAllocator()) {
+  const w = round2(num(waste)), xk = round2(num(extraKg)), xc = round2(num(extraCost)); if (c.status !== 'open') throw new Error(`${c.number} sudah dipanen`); if (date < c.date) throw new Error(`Siklus mulai ${fmtDate(c.date)}`); if (w < 0 || xk < 0 || xc < 0) throw new Error('Nilai tidak boleh negatif'); if (!(w + xk > 0)) throw new Error('Isi kg pakan');
+  if (xc > 0 && !bank) throw new Error('Pilih akun kas'); const av = atsMinQty(bsfWasteE(), date); if (w > av + 0.004) throw new Error(`Stok sampah organik hanya ${_nf.format(av)} kg`);
+  const f = { id: uid(), cycleId: c.id, date, waste: w, extraKg: xk, extraCost: xc };
+  return [...(xc > 0 ? [{ coll: 'journals', data: bsfJ(date, `Pakan tambahan ${c.number}: ${_nf.format(xk)} kg`, [{ acct: bsfA('bsf_wip'), debit: xc }, { acct: bank, credit: xc }], { bsfFeedId: f.id }, alloc) }] : []), ...(w > 0 ? [{ coll: 'bsfWaste', data: { id: uid(), date, kg: -w, cycleId: c.id } }] : []), { coll: 'bsfFeeds', data: f }];
+}
+const bsfCycleSum = c => { const F = DB.bsfFeeds.filter(f => f.cycleId === c.id); return { feed: round2(sum(F, f => f.waste + f.extraKg)), cost: round2(c.seed + c.labor + sum(F, f => f.extraCost)), last: F.map(f => f.date).sort().pop() || c.date }; };
+function bsfHarvestOps(c, { date, fresh, dryIn, dryOut, dryCost, kasgot, bank }, alloc = numberAllocator(), cfg = bsfCfg()) {
+  const fr = round2(num(fresh)), di = round2(num(dryIn)), dout = round2(num(dryOut)), dc = round2(num(dryCost)), kg = round2(num(kasgot)), S = bsfCycleSum(c), P = cfg.products;
+  if (c.status !== 'open') throw new Error(`${c.number} sudah dipanen`); if (date < S.last) throw new Error(`Ada pakan tanggal ${fmtDate(S.last)}`); if ([fr, di, dout, dc, kg].some(v => v < 0)) throw new Error('Nilai tidak boleh negatif'); if (!(fr + di > 0)) throw new Error('Isi kg maggot panen');
+  if (di > 0 && !(dout > 0 && dout < di)) throw new Error('Maggot kering harus di atas 0 dan di bawah berat segar yang dikeringkan'); if (!di && (dout || dc)) throw new Error('Isi berat maggot segar yang dikeringkan'); if (dc > 0 && !bank) throw new Error('Pilih akun kas');
+  const V = { fresh: round2(fr * num(P.fresh[1])), dryIn: round2(di * num(P.fresh[1])), kasgot: round2(kg * num(P.kasgot[1])) }, tv = round2(V.fresh + V.dryIn + V.kasgot), K = Object.keys(V).filter(k => V[k] > 0); if (!K.length) throw new Error('Harga acuan produk maggot belum diisi');
+  let left = S.cost; const A = {}; K.forEach((k, i) => { A[k] = i === K.length - 1 ? round2(left) : round2(S.cost * V[k] / tv); left = round2(left - A[k]); });
+  const out = [['fresh', fr, A.fresh || 0], ['dry', dout, round2((A.dryIn || 0) + dc)], ['kasgot', kg, A.kasgot || 0]].filter(x => x[1] > 0), M = out.map(([p, q, v]) => ({ id: uid(), date, product: p, kind: 'in', qty: q, value: v, cycleId: c.id }));
+  const ops = []; if (S.cost) ops.push({ coll: 'journals', data: bsfJ(date, `Panen ${c.number} ${c.pond}: ${out.map(([p, q]) => `${P[p][0].toLowerCase()} ${_nf.format(q)} kg`).join(', ')}`, [{ acct: bsfA('bsf_fg'), debit: S.cost }, { acct: bsfA('bsf_wip'), credit: S.cost }], { bsfCycleId: c.id }, alloc) });
+  if (dc > 0) ops.push({ coll: 'journals', data: bsfJ(date, `Biaya pengeringan maggot ${c.number}: ${_nf.format(di)} kg → ${_nf.format(dout)} kg`, [{ acct: bsfA('bsf_fg'), debit: dc }, { acct: bank, credit: dc }], { bsfCycleId: c.id }, alloc) });
+  return [...ops, ...M.map(m => ({ coll: 'bsfMoves', data: m })), { coll: 'bsfCycles', data: { ...c, status: 'done', harvested: date, feed: S.feed, cost: S.cost, fresh: fr, dryIn: di, dryOut: dout, dryCost: dc, kasgot: kg, conv: S.feed ? round2((fr + di) / S.feed * 100) : 0, alloc: A } }];
+}
+const bsfE = p => DB.bsfMoves.filter(m => m.product === p).map(m => ({ date: m.date, t: m.qty > 0 ? 0 : 1, q: m.qty, v: m.value }));
+const bsfStock = (p, upto = '9999-12-31') => udgAvg(bsfE(p).filter(e => e.date <= upto));
+function bsfSellOps({ date, customerId, product, qty, price }, alloc = numberAllocator(), cfg = bsfCfg()) {
+  const P = cfg.products[product], q = round2(num(qty)), p = round2(num(price)); if (!P) throw new Error('Pilih produk'); if (!customerId) throw new Error('Pilih pembeli'); if (!(q > 0) || !(p > 0)) throw new Error('Isi kg dan harga');
+  const av = atsMinQty(bsfE(product), date); if (q > av + 0.004) throw new Error(`Stok ${P[0]} hanya ${_nf.format(av)} kg`); const S = bsfStock(product, date), cost = round2(q >= S.qty - 0.004 ? S.value : q * S.avg);
+  const inv = ind3Inv(customerId, date, [{ itemId: '', desc: `${P[0]} ${_nf.format(q)} kg`, qty: q, rate: p, taxable: false, incAcct: bsfA(P[2]) }], { taxRate: 0 }, alloc), m = { id: uid(), date, product, kind: 'sale', qty: -q, value: -cost, customerId, invoiceId: inv.id };
+  return [{ coll: 'invoices', data: inv }, { coll: 'journals', data: bsfJ(date, `HPP ${P[0]} ${_nf.format(q)} kg`, [{ acct: bsfA('bsf_cogs'), debit: cost }, { acct: bsfA('bsf_fg'), credit: cost }], { bsfMoveId: m.id }, alloc) }, { coll: 'bsfMoves', data: m }];
+}
+
+/* ---------- Daur ulang plastik ---------- */
+const PLR_DEF = { types: { pet: 'PET', hdpe: 'HDPE', pp: 'PP' }, forms: { flakes: 'Flakes', pelet: 'Pelet' }, prices: { flakes: { A: 9000, B: 6000 }, pelet: { A: 13000, B: 9000 } }, kwh: 1450 };
+const plrCfg = () => { const c = DB.company.plr || {}; return { ...PLR_DEF, ...c, types: PLR_DEF.types, forms: PLR_DEF.forms, prices: { flakes: { ...PLR_DEF.prices.flakes, ...(c.prices?.flakes || {}) }, pelet: { ...PLR_DEF.prices.pelet, ...(c.prices?.pelet || {}) } } }; };
+const plrRawE = t => DB.plrRaws.filter(m => m.type === t).map(m => ({ date: m.date, t: m.qty > 0 ? 0 : 1, q: m.qty, v: m.value }));
+const plrRaw = (t, upto = '9999-12-31') => udgAvg(plrRawE(t).filter(e => e.date <= upto));
+const plrName = k => { const [t, f, g] = k.split('-'); return `${PLR_DEF.forms[f]} ${PLR_DEF.types[t]} grade ${g}`; };
+function plrBuyOps({ date, type, kg, amount, bank, vendor }, alloc = numberAllocator()) {
+  const T = PLR_DEF.types[type], q = round2(num(kg)), a = round2(num(amount)); if (!T) throw new Error('Pilih jenis plastik'); if (!(q > 0) || !(a > 0)) throw new Error('Isi kg dan nilai pembelian'); if (!bank) throw new Error('Pilih akun kas');
+  const m = { id: uid(), date, type, qty: q, value: a, vendor: (vendor || '').trim() };
+  return [{ coll: 'journals', data: bsfJ(date, `Beli plastik bekas ${T} ${_nf.format(q)} kg${m.vendor ? ' — ' + m.vendor : ''}`, [{ acct: bsfA('plr_raw'), debit: a }, { acct: bank, credit: a }], { plrRawId: m.id }, alloc) }, { coll: 'plrRaws', data: m }];
+}
+function plrRunOps({ date, type, form, input, gradeA, gradeB, kwh, labor, bank }, alloc = numberAllocator(), cfg = plrCfg()) {
+  const T = cfg.types[type], Fm = cfg.forms[form], i = round2(num(input)), a = round2(num(gradeA)), b = round2(num(gradeB)), k = round2(num(kwh)), l = round2(num(labor));
+  if (!T) throw new Error('Pilih jenis plastik'); if (!Fm) throw new Error('Pilih bentuk hasil'); if (!(i > 0)) throw new Error('Isi kg input'); if (a < 0 || b < 0 || k < 0 || l < 0) throw new Error('Nilai tidak boleh negatif'); if (!(a + b > 0)) throw new Error('Isi kg hasil');
+  if (a + b > i) throw new Error(`Hasil ${_nf.format(a + b)} kg melebihi input ${_nf.format(i)} kg`); const elec = round2(Math.round(k * num(cfg.kwh))); if (elec + l > 0 && !bank) throw new Error('Pilih akun kas');
+  const av = atsMinQty(plrRawE(type), date); if (i > av + 0.004) throw new Error(`Stok plastik ${T} hanya ${_nf.format(av)} kg`); const S = plrRaw(type, date), mat = round2(i >= S.qty - 0.004 ? S.value : i * S.avg), cost = round2(mat + elec + l);
+  const pr = cfg.prices[form], va = round2(a * num(pr.A)), vb = round2(b * num(pr.B)); if (!(va + vb > 0)) throw new Error('Harga acuan grade belum diisi'); const ca = b > 0 ? round2(cost * va / (va + vb)) : cost, cb = round2(cost - ca), id = uid();
+  const r = { id, number: `CCH-${String(DB.plrRuns.length + 1).padStart(4, '0')}`, date, type, form, input: i, gradeA: a, gradeB: b, loss: round2(i - a - b), lossPct: round2((i - a - b) / i * 100), mat, kwh: k, elec, labor: l, cost, costA: ca, costB: cb };
+  const M = [['A', a, ca], ['B', b, cb]].filter(x => x[1] > 0).map(([g, q, v]) => ({ id: uid(), date, key: `${type}-${form}-${g}`, qty: q, value: v, runId: id }));
+  return [{ coll: 'journals', data: bsfJ(date, `Proses ${r.number}: ${_nf.format(i)} kg ${T} → ${Fm.toLowerCase()} A ${_nf.format(a)} kg, B ${_nf.format(b)} kg (susut ${_nf.format(r.lossPct)}%)`, [{ acct: bsfA('plr_fg'), debit: cost }, { acct: bsfA('plr_raw'), credit: mat }, { acct: bank, credit: round2(elec + l) }], { plrRunId: id }, alloc) },
+    { coll: 'plrRaws', data: { id: uid(), date, type, qty: -i, value: -mat, runId: id } }, ...M.map(m => ({ coll: 'plrMoves', data: m })), { coll: 'plrRuns', data: r }];
+}
+const plrE = key => DB.plrMoves.filter(m => m.key === key).map(m => ({ date: m.date, t: m.qty > 0 ? 0 : 1, q: m.qty, v: m.value }));
+const plrStock = (key, upto = '9999-12-31') => udgAvg(plrE(key).filter(e => e.date <= upto));
+function plrSellOps({ date, customerId, key, qty, price }, alloc = numberAllocator()) {
+  const q = round2(num(qty)), p = round2(num(price)); if (!/^(pet|hdpe|pp)-(flakes|pelet)-[AB]$/.test(key || '')) throw new Error('Pilih produk'); if (!customerId) throw new Error('Pilih pabrik pembeli'); if (!(q > 0) || !(p > 0)) throw new Error('Isi kg dan harga');
+  const av = atsMinQty(plrE(key), date); if (q > av + 0.004) throw new Error(`Stok ${plrName(key)} hanya ${_nf.format(av)} kg`); const S = plrStock(key, date), cost = round2(q >= S.qty - 0.004 ? S.value : q * S.avg);
+  const inv = ind3Inv(customerId, date, [{ itemId: '', desc: `${plrName(key)} ${_nf.format(q)} kg`, qty: q, rate: p, taxable: false, incAcct: bsfA('plr_sale') }], { taxRate: 0 }, alloc), m = { id: uid(), date, key, qty: -q, value: -cost, customerId, invoiceId: inv.id };
+  return [{ coll: 'invoices', data: inv }, { coll: 'journals', data: bsfJ(date, `HPP ${plrName(key)} ${_nf.format(q)} kg`, [{ acct: bsfA('plr_cogs'), debit: cost }, { acct: bsfA('plr_fg'), credit: cost }], { plrMoveId: m.id }, alloc) }, { coll: 'plrMoves', data: m }];
+}
+
+/* ---------- Halaman ---------- */
+function pageMaggot() {
+  const head = pageHead('Maggot BSF & Kompos', '', 'Tipping fee sampah organik per kg, siklus biopond, konversi pakan menjadi maggot, maggot segar dan kering, serta kasgot (kompos) sebagai produk sampingan.') + indTabs('#/maggot');
+  if (!indOn('bsf')) return head + indGate('bsf');
+  const w = can('write'), c = bsfCfg(), C = DB.bsfCycles.slice().reverse(), D = C.filter(x => x.status === 'done'), m = todayISO().slice(0, 7), Wm = DB.bsfWaste.filter(x => x.kg > 0 && x.date.slice(0, 7) === m);
+  return head + `<div class="filters">${w ? `<button class="btn primary" data-bsf-in>${icon('plus', 16)} Terima sampah</button><button class="btn" data-bsf-cycle>Siklus baru</button><button class="btn" data-bsf-sell>Jual</button>` : ''}${can('admin') ? `<button class="btn" data-bsf-cfg>${icon('gear', 16)} Tarif & harga</button>` : ''}</div>` +
+    `<div class="kpis row"><div class="kpi"><span>Stok sampah organik</span><b>${_nf.format(bsfWaste())} kg</b><small>masuk ${m}: ${_nf.format(sum(Wm, x => x.kg))} kg · ${money(round2(sum(Wm, x => x.kg * x.fee)))}</small></div>${Object.entries(c.products).map(([k, [n]]) => { const S = bsfStock(k); return `<div class="kpi"><span>${esc(n)}</span><b>${_nf.format(S.qty)} kg</b><small>${money(S.avg)}/kg</small></div>`; }).join('')}<div class="kpi"><span>Biokonversi rata-rata</span><b>${D.length && sum(D, x => x.feed) ? _nf.format(round2(sum(D, x => x.fresh + x.dryIn) / sum(D, x => x.feed) * 100)) + '%' : '—'}</b><small>maggot segar ÷ pakan</small></div></div>` +
+    (C.length ? dataTable([{ h: 'Siklus', f: x => `<b>${esc(x.number)}</b> ${esc(x.pond)}<div class="muted small">${fmtDate(x.date)}${x.harvested ? ' – ' + fmtDate(x.harvested) : ''}</div>` }, { h: 'Pakan', cls: 'num', f: x => `${_nf.format(x.status === 'done' ? x.feed : bsfCycleSum(x).feed)} kg` }, { h: 'Panen', cls: 'num', f: x => x.status === 'done' ? `${_nf.format(round2(x.fresh + x.dryIn))} kg maggot<div class="muted small">${x.dryIn ? `kering ${_nf.format(x.dryOut)} kg dari ${_nf.format(x.dryIn)} · ` : ''}kasgot ${_nf.format(x.kasgot)} kg · konversi ${_nf.format(x.conv)}%</div>` : '—' }, { h: 'Biaya', cls: 'num', f: x => money(x.status === 'done' ? x.cost : bsfCycleSum(x).cost) },
+      { h: '', cls: 'right', f: x => x.status === 'done' ? '<span class="pill st-paid">dipanen</span>' : w ? `<button class="btn sm" data-bsf-feed="${x.id}">Pakan</button> <button class="btn sm" data-bsf-harv="${x.id}">Panen</button>` : '<span class="pill st-open">berjalan</span>' }], C) : '<p class="muted">Belum ada siklus.</p>') +
+    `<p class="muted small">Tipping fee default ${money(c.tipFee)}/kg ditagih ke pengirim; sampah masuk stok tanpa biaya. Biaya siklus (bibit larva, tenaga, pakan tambahan) dialokasikan saat panen ke maggot segar, maggot yang dikeringkan, dan kasgot menurut nilai jual (${Object.values(c.products).map(([n, p]) => `${n} ${money(p)}/kg`).join(', ')}); biaya pengeringan ditambahkan ke maggot kering.</p>`;
+}
+function pagePlasticRecycle() {
+  const head = pageHead('Daur Ulang Plastik', '', 'Pembelian plastik bekas per jenis, proses sortir-cuci-cacah dengan susut, flakes atau pelet per grade, biaya listrik mesin, dan penjualan ke pabrik.') + indTabs('#/plastic-recycle');
+  if (!indOn('plr')) return head + indGate('plr');
+  const w = can('write'), c = plrCfg(), R = DB.plrRuns.slice().reverse(), keys = [...new Set(DB.plrMoves.map(m => m.key))].sort();
+  return head + `<div class="filters">${w ? `<button class="btn primary" data-plr-run>${icon('plus', 16)} Proses</button><button class="btn" data-plr-buy>Beli plastik bekas</button><button class="btn" data-plr-sell>Jual</button>` : ''}${can('admin') ? `<button class="btn" data-plr-cfg>${icon('gear', 16)} Harga & listrik</button>` : ''}</div>` +
+    `<div class="kpis row">${Object.entries(c.types).map(([t, n]) => { const S = plrRaw(t); return `<div class="kpi"><span>Plastik bekas ${esc(n)}</span><b>${_nf.format(S.qty)} kg</b><small>${money(S.avg)}/kg</small></div>`; }).join('')}<div class="kpi"><span>Susut rata-rata</span><b>${R.length ? _nf.format(round2(sum(R, r => r.loss) / sum(R, r => r.input) * 100)) + '%' : '—'}</b><small>kotoran, label & air</small></div></div>` +
+    (keys.length ? '<h3>Persediaan hasil</h3>' + dataTable([{ h: 'Produk', f: k => esc(plrName(k)) }, { h: 'Stok', cls: 'num', f: k => `${_nf.format(plrStock(k).qty)} kg` }, { h: 'HPP', cls: 'num', f: k => `${money(plrStock(k).avg)}/kg` }, { h: 'Nilai', cls: 'num', f: k => money(plrStock(k).value) }], keys.filter(k => plrStock(k).qty > 0)) : '') +
+    (R.length ? '<h3>Proses</h3>' + dataTable([{ h: 'Proses', f: r => `<b>${esc(r.number)}</b> ${esc(c.types[r.type])} → ${esc(c.forms[r.form])}<div class="muted small">${fmtDate(r.date)}</div>` }, { h: 'Input → hasil', cls: 'num', f: r => `${_nf.format(r.input)} kg → A ${_nf.format(r.gradeA)} · B ${_nf.format(r.gradeB)}<div class="muted small">susut ${_nf.format(r.loss)} kg (${_nf.format(r.lossPct)}%)</div>` }, { h: 'Biaya', cls: 'num', f: r => `${money(r.cost)}<div class="muted small">bahan ${money(r.mat)} · listrik ${_nf.format(r.kwh)} kWh ${money(r.elec)} · upah ${money(r.labor)}</div>` }, { h: 'HPP/kg', cls: 'num', f: r => `A ${r.gradeA ? money(round2(r.costA / r.gradeA)) : '—'}<div class="muted small">B ${r.gradeB ? money(round2(r.costB / r.gradeB)) : '—'}</div>` }], R) : '<p class="muted">Belum ada proses.</p>') +
+    `<p class="muted small">Biaya proses = plastik bekas (HPP rata-rata per jenis) + listrik (${money(c.kwh)}/kWh) + upah, dialokasikan ke grade A/B menurut harga acuan (${Object.entries(c.prices).map(([f, p]) => `${c.forms[f]} A ${money(p.A)}, B ${money(p.B)}`).join('; ')}). Susut = input − hasil dan terserap ke HPP hasil.</p>`;
+}
+const bsfModal = (title, body, run) => { const m = openModal({ title, body: `<form data-bsff class="grid g3" onsubmit="return false">${body}</form>`, footer: '<button class="btn" data-close>Batal</button><button class="btn primary" data-ok>Simpan</button>' });
+  $('[data-ok]', m.el).onclick = async () => { const f = $('[data-bsff]', m.el); try { const [ops, label, msg, date] = run(f); if (date && !await closeGuard([date])) return; if (ops.length) await commitBatch(ops, label); m.close(); toast(msg); refresh(); } catch (err) { toast(errMsg(err), 'err'); } }; return m; };
+const bsfDate = (name = 'date', label = 'Tanggal', v = todayISO()) => field(label, `<input class="input" type="date" name="${name}" value="${v}">`);
+const bsfNum = (label, name, val = '') => field(label, `<input class="input num" type="number" step="any" name="${name}" value="${val}">`);
+const bsfBank = () => { const B = DB.accounts.filter(a => a.type === 'bank' && a.active !== false); return field('Akun kas', `<select class="input" name="bank">${options(B, B[0]?.id, { label: acctLabel })}</select>`); };
+const bsfCust = (label = 'Pembeli *') => field(label, `<select class="input" name="customerId">${options(DB.customers.filter(c => c.active !== false), '', { blank: 'Pilih' })}</select>`);
+const bsfSel = (label, name, O) => field(label, `<select class="input" name="${name}">${Object.entries(O).map(([k, v]) => `<option value="${k}">${esc(Array.isArray(v) ? v[0] : v)}</option>`).join('')}</select>`);
+CLICK_EXT.push(
+  ['[data-bsf-in]', (x, e, { W }) => W(() => bsfModal('Terima sampah organik', `${bsfDate()}${bsfCust('Pengirim')}${bsfNum('Berat (kg) *', 'kg')}${bsfNum('Tipping fee per kg', 'fee', bsfCfg().tipFee)}`, f => [bsfIntakeOps({ date: f.date.value, customerId: f.customerId.value, kg: f.kg.value, fee: f.fee.value }), 'Maggot BSF', 'Sampah diterima', f.date.value]))],
+  ['[data-bsf-cycle]', (x, e, { W }) => W(() => bsfModal('Siklus biopond baru', `${bsfDate()}${field('Biopond *', '<input class="input" name="pond" placeholder="mis. Biopond 1">')}${bsfNum('Bibit larva', 'seed', 0)}${bsfNum('Tenaga', 'labor', 0)}${bsfBank()}`, f => [bsfCycleOps({ date: f.date.value, pond: f.pond.value, seed: f.seed.value, labor: f.labor.value, bank: f.bank.value }), 'Maggot BSF', 'Siklus dimulai', f.date.value]))],
+  ['[data-bsf-feed]', (x, e, { W }) => W(() => { const c = byId('bsfCycles', x.dataset.bsfFeed); bsfModal(`Pakan ${c.number}`, `${bsfDate()}${bsfNum('Sampah organik (kg)', 'waste', 0)}${bsfNum('Pakan tambahan (kg)', 'extraKg', 0)}${bsfNum('Biaya pakan tambahan', 'extraCost', 0)}${bsfBank()}<p class="muted small">Stok sampah ${_nf.format(bsfWaste())} kg</p>`, f => [bsfFeedOps(c, { date: f.date.value, waste: f.waste.value, extraKg: f.extraKg.value, extraCost: f.extraCost.value, bank: f.bank.value }), 'Maggot BSF', 'Pakan dicatat', f.date.value]); })],
+  ['[data-bsf-harv]', (x, e, { W }) => W(() => { const c = byId('bsfCycles', x.dataset.bsfHarv), S = bsfCycleSum(c); bsfModal(`Panen ${c.number}`, `${bsfDate()}${bsfNum('Maggot segar dijual segar (kg)', 'fresh', 0)}${bsfNum('Maggot segar dikeringkan (kg)', 'dryIn', 0)}${bsfNum('Hasil maggot kering (kg)', 'dryOut', 0)}${bsfNum('Biaya pengeringan', 'dryCost', 0)}${bsfNum('Kasgot (kg)', 'kasgot', 0)}${bsfBank()}<p class="muted small">Pakan ${_nf.format(S.feed)} kg · biaya ${money(S.cost)}</p>`, f => [bsfHarvestOps(c, { date: f.date.value, fresh: f.fresh.value, dryIn: f.dryIn.value, dryOut: f.dryOut.value, dryCost: f.dryCost.value, kasgot: f.kasgot.value, bank: f.bank.value }), 'Maggot BSF', 'Panen dicatat', f.date.value]); })],
+  ['[data-bsf-sell]', (x, e, { W }) => W(() => bsfModal('Jual maggot / kasgot', `${bsfDate()}${bsfCust()}${bsfSel('Produk *', 'product', bsfCfg().products)}${bsfNum('Kg *', 'qty')}${bsfNum('Harga per kg *', 'price')}`, f => [bsfSellOps({ date: f.date.value, customerId: f.customerId.value, product: f.product.value, qty: f.qty.value, price: f.price.value }), 'Maggot BSF', 'Penjualan dicatat', f.date.value]))],
+  ['[data-bsf-cfg]', (x, e, { A }) => A(() => { const c = bsfCfg(); bsfModal('Tarif & harga', `${bsfNum('Tipping fee per kg', 'tip', c.tipFee)}${Object.entries(c.products).map(([k, [n, p]]) => bsfNum(`${n}: harga acuan/kg`, 'p_' + k, p)).join('')}`, f => { saveCompany({ ...DB.company, bsf: { tipFee: num(f.tip.value), products: Object.fromEntries(Object.entries(c.products).map(([k, [n, , a]]) => [k, [n, num(f['p_' + k].value), a]])) } }).then(refresh); return [[], '', 'Disimpan']; }); })],
+  ['[data-plr-buy]', (x, e, { W }) => W(() => bsfModal('Beli plastik bekas', `${bsfDate()}${bsfSel('Jenis *', 'type', PLR_DEF.types)}${bsfNum('Kg *', 'kg')}${bsfNum('Nilai *', 'amount')}${field('Pemasok / pengepul', '<input class="input" name="vendor">')}${bsfBank()}`, f => [plrBuyOps({ date: f.date.value, type: f.type.value, kg: f.kg.value, amount: f.amount.value, vendor: f.vendor.value, bank: f.bank.value }), 'Daur ulang plastik', 'Pembelian dicatat', f.date.value]))],
+  ['[data-plr-run]', (x, e, { W }) => W(() => bsfModal('Proses sortir-cuci-cacah', `${bsfDate()}${bsfSel('Jenis *', 'type', PLR_DEF.types)}${bsfSel('Hasil *', 'form', PLR_DEF.forms)}${bsfNum('Input (kg) *', 'input')}${bsfNum('Hasil grade A (kg)', 'gradeA', 0)}${bsfNum('Hasil grade B (kg)', 'gradeB', 0)}${bsfNum('Listrik (kWh)', 'kwh', 0)}${bsfNum('Upah', 'labor', 0)}${bsfBank()}`, f => [plrRunOps({ date: f.date.value, type: f.type.value, form: f.form.value, input: f.input.value, gradeA: f.gradeA.value, gradeB: f.gradeB.value, kwh: f.kwh.value, labor: f.labor.value, bank: f.bank.value }), 'Daur ulang plastik', 'Proses dicatat', f.date.value]))],
+  ['[data-plr-sell]', (x, e, { W }) => W(() => { const K = [...new Set(DB.plrMoves.map(m => m.key))].filter(k => plrStock(k).qty > 0).sort(); if (!K.length) return toast('Belum ada stok hasil', 'err'); bsfModal('Jual flakes / pelet', `${bsfDate()}${bsfCust('Pabrik pembeli *')}${field('Produk *', `<select class="input" name="key">${K.map(k => `<option value="${k}">${esc(plrName(k))}</option>`).join('')}</select>`)}${bsfNum('Kg *', 'qty')}${bsfNum('Harga per kg *', 'price')}`, f => [plrSellOps({ date: f.date.value, customerId: f.customerId.value, key: f.key.value, qty: f.qty.value, price: f.price.value }), 'Daur ulang plastik', 'Penjualan dicatat', f.date.value]); })],
+  ['[data-plr-cfg]', (x, e, { A }) => A(() => { const c = plrCfg(); bsfModal('Harga acuan & listrik', `${Object.entries(c.prices).map(([f, p]) => bsfNum(`${c.forms[f]} grade A/kg`, f + '_A', p.A) + bsfNum(`${c.forms[f]} grade B/kg`, f + '_B', p.B)).join('')}${bsfNum('Tarif listrik per kWh', 'kwh', c.kwh)}`, f => { saveCompany({ ...DB.company, plr: { prices: Object.fromEntries(Object.keys(c.prices).map(k => [k, { A: num(f[k + '_A'].value), B: num(f[k + '_B'].value) }])), kwh: num(f.kwh.value) } }).then(refresh); return [[], '', 'Disimpan']; }); })],
+);
