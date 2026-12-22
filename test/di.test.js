@@ -1,0 +1,97 @@
+'use strict';
+/* Uji Batch DI: pesantren & keuangan masjid */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { makeContext } = require('../server/reportvm');
+
+function ctx() {
+  const c = makeContext();
+  vm.runInContext(`DB = normalizeDB(buildDemoData()); ensureSysAccounts(DB); for (const k of ALL_COLLECTIONS) if (!['accounts', 'warehouses', 'customers', 'vendors'].includes(k)) DB[k] = [];
+    var cash = DB.accounts.find(a => a.type === 'bank').id;
+    var apply = ops => { for (const o of ops) { const L = DB[o.coll]; if (o.delete) { const j = L.findIndex(x => x.id === o.id); if (j >= 0) L.splice(j, 1); continue; } const i = L.findIndex(x => x.id === o.data.id); if (i >= 0) L[i] = o.data; else L.push(o.data); } _ledger = null; _stock = null; return ops; };
+    var tb = () => round2(sum(ledger(), r => num(r.dr) - num(r.cr)));
+    var bal = k => acctBalance(sysAcct(k).id);
+    var err = f => { try { f(); return ''; } catch (e) { return e.message; } };
+    apply(indAcctOps('psn')); apply(indAcctOps('msj')); DB.company.taxRate = 11; 0`, c);
+  return code => JSON.parse(JSON.stringify(vm.runInContext(code, c)) ?? 'null');
+}
+
+
+test('Pesantren: uang pangkal diakui per bulan, syahriah, tabungan, kantin dengan batas harian, keluar/lulus; Masjid: dua saksi, dana umum & terikat pembangunan, batas saldo dana, laporan pekanan, progres', () => {
+  const run = ctx();
+  const r = run(`(() => { const C = DB.customers; let n = 0; const al = () => { const k = {}; return t => (t + '-' + (k[t] = (k[t] || 0) + 1)) + '-' + (++n); };
+    const o = {};
+    apply(psnAdmitOps({ date: '2026-07-15', nis: '001', name: 'Ahmad', waliId: C[0].id, years: 3, entryFee: 6000000, bank: cash }, al()));
+    o.e1 = err(() => psnAdmitOps({ date: '2026-07-15', nis: '001', name: 'X', waliId: C[1].id, years: 1, entryFee: 0 }, al()));
+    apply(psnAdmitOps({ date: '2026-08-01', nis: '002', name: 'Fatimah', waliId: C[1].id, years: 1, entryFee: 3600000, bank: cash }, al()));
+    const S1 = () => DB.psnStudents[0], S2 = () => DB.psnStudents[1];
+    apply(psnBillOps('2026-07', '2026-07-20', al()));
+    apply(psnBillOps('2026-08', '2026-08-01', al()));
+    o.bills = DB.psnBills.map(b => [b.month, DB.psnStudents.find(s => s.id === b.studentId).nis, b.recog, DB.invoices.find(i => i.id === b.invoiceId).dueDate]);
+    o.e2 = err(() => psnBillOps('2026-08', '2026-08-02', al()));
+    o.e3 = err(() => psnBillOps('2027-01', '2026-12-15', al()));
+    apply(psnSaveOps(S1(), { date: '2026-08-01', dir: 'in', amount: 500000, bank: cash }, al()));
+    apply(psnSaveOps(S1(), { date: '2026-08-10', dir: 'out', amount: 200000, bank: cash }, al()));
+    o.e4 = err(() => psnSaveOps(S1(), { date: '2026-08-11', dir: 'out', amount: 400000, bank: cash }, al()));
+    apply(psnTopupOps(S1(), { date: '2026-08-01', amount: 100000, bank: cash }, al()));
+    apply(psnSpendOps(S1(), { date: '2026-08-02', amount: 15000, items: 'nasi' }, al()));
+    o.e5 = err(() => psnSpendOps(S1(), { date: '2026-08-02', amount: 15000 }, al()));
+    apply(psnSpendOps(S1(), { date: '2026-08-02', amount: 10000 }, al()));
+    apply(psnSpendOps(S1(), { date: '2026-08-03', amount: 20000 }, al()));
+    o.e6 = err(() => psnSpendOps(S1(), { date: '2026-08-04', amount: 60000 }, al()));
+    o.e6b = err(() => psnSpendOps(S1(), { date: '2026-07-31', amount: 5000 }, al()));
+    o.e4b = err(() => psnSaveOps(S1(), { date: '2026-08-05', dir: 'out', amount: 400000, bank: cash }, al()));
+    o.bal1 = [psnSave(S1().id), psnCan(S1().id), psnSpentOn(S1().id, '2026-08-02')];
+    apply(psnStockOps({ date: '2026-08-01', desc: 'Jajanan', amount: 30000, bank: cash }, al()));
+    apply(psnLeaveOps(S2(), { date: '2026-09-15', reason: 'keluar' }, al()));
+    o.leave2 = (s => [s.status, s.entryForfeit, s.refund])(S2());
+    o.e7 = err(() => psnLeaveOps(S1(), { date: '2026-09-30', reason: 'lulus' }, al()));
+    apply(psnLeaveOps(S1(), { date: '2026-09-30', reason: 'lulus', bank: cash }, al()));
+    o.leave1 = (s => [s.status, s.entryForfeit, s.refund])(S1());
+    o.e8 = err(() => psnSaveOps(S1(), { date: '2026-10-01', dir: 'in', amount: 1, bank: cash }, al()));
+    o.ar = round2(sum(DB.invoices.filter(i => i.psnStudentId), i => invoiceBalance(i)));
+    o.pbal = Object.fromEntries(['psn_save', 'psn_can', 'psn_entry', 'psn_fee', 'psn_entryrev', 'psn_canrev', 'psn_canbuy'].map(k => [k, bal(k)]));
+
+    apply(msjInOps({ date: '2026-12-11', kind: 'jumat', fund: 'free', amount: 2500000, witnesses: ['Ahmad', 'Budi'], bank: cash }, al()));
+    o.e9 = err(() => msjInOps({ date: '2026-12-11', kind: 'kotak', fund: 'free', amount: 1, witnesses: ['Ahmad', ''], bank: cash }, al()));
+    o.e10 = err(() => msjInOps({ date: '2026-12-11', kind: 'kotak', fund: 'free', amount: 1, witnesses: ['Ahmad', 'ahmad'], bank: cash }, al()));
+    apply(msjInOps({ date: '2026-12-12', kind: 'transfer', fund: 'bld', amount: 50000000, donor: 'PT Sinar', bank: cash }, al()));
+    apply(msjInOps({ date: '2026-12-18', kind: 'kotak', fund: 'bld', amount: 1000000, witnesses: ['Citra', 'Dodi'], bank: cash }, al()));
+    apply(msjOutOps({ date: '2026-12-14', kind: 'ops', desc: 'Listrik', amount: 800000, bank: cash }, al()));
+    apply(msjOutOps({ date: '2026-12-18', kind: 'honor', desc: 'Khatib Jumat', amount: 1000000, bank: cash }, al()));
+    o.e11 = err(() => msjOutOps({ date: '2026-12-18', kind: 'honor', desc: 'Imam', amount: 1000000, bank: cash }, al()));
+    apply(msjOutOps({ date: '2026-12-16', kind: 'build', desc: 'Semen & besi', amount: 30000000, bank: cash }, al()));
+    o.e12 = err(() => msjOutOps({ date: '2026-12-18', kind: 'build', desc: 'Keramik', amount: 25000000, bank: cash }, al()));
+    o.e13 = err(() => msjOutOps({ date: '2026-12-13', kind: 'build', desc: 'Pasir', amount: 20000001, bank: cash }, al()));
+    o.week = msjWeek('2026-12-18').map(w => [w.fund, w.start, w.open, w.in, w.out, w.close]);
+    o.prog = (p => [p.got, p.spent, p.pctGot, p.pctSpent])(msjProgress());
+    o.mbal = Object.fromEntries(['msj_build', 'msj_infaq', 'msj_bldin', 'msj_ops', 'msj_honor'].map(k => [k, bal(k)]));
+    o.tb = tb();
+    return o; })()`);
+  assert.equal(r.e1, "NIS 001 sudah terdaftar");
+  assert.deepEqual(r.bills, [["2026-07", "001", 166667, "2026-07-20"], ["2026-08", "001", 166667, "2026-08-10"], ["2026-08", "002", 300000, "2026-08-10"]]);
+  assert.equal(r.e2, "Tidak ada tagihan baru untuk 2026-08");
+  assert.equal(r.e3, "Bulan belum berjalan");
+  assert.equal(r.e4, "Tabungan Ahmad hanya Rp 300.000");
+  assert.equal(r.e5, "Batas belanja harian Rp 25.000 — sudah dipakai Rp 15.000");
+  assert.equal(r.e6, "Saldo kantin Ahmad hanya Rp 55.000");
+  assert.equal(r.e6b, "Saldo kantin Ahmad hanya Rp 0");
+  assert.equal(r.e4b, "Tabungan Ahmad hanya Rp 300.000");
+  assert.deepEqual(r.bal1, [300000, 55000, 25000]);
+  assert.deepEqual(r.leave2, ["keluar", 3300000, 0]);
+  assert.equal(r.e7, "Pilih akun kas untuk pengembalian");
+  assert.deepEqual(r.leave1, ["lulus", 5666666, 355000]);
+  assert.equal(r.e8, "Ahmad sudah tidak aktif");
+  assert.deepEqual(r.ar, 4050000);
+  assert.deepEqual(r.pbal, {"psn_save": 0, "psn_can": 0, "psn_entry": 0, "psn_fee": 4050000, "psn_entryrev": 9600000, "psn_canrev": 45000, "psn_canbuy": 30000});
+  assert.equal(r.e9, "Penghitungan kas tunai wajib disaksikan dua orang yang berbeda");
+  assert.equal(r.e10, "Penghitungan kas tunai wajib disaksikan dua orang yang berbeda");
+  assert.equal(r.e11, "Saldo dana umum hanya Rp 700.000");
+  assert.equal(r.e12, "Saldo dana pembangunan hanya Rp 21.000.000");
+  assert.equal(r.e13, "Saldo dana pembangunan hanya Rp 20.000.000");
+  assert.deepEqual(r.week, [["free", "2026-12-12", 2500000, 0, 1800000, 700000], ["bld", "2026-12-12", 0, 51000000, 30000000, 21000000]]);
+  assert.deepEqual(r.prog, [51000000, 30000000, 10.2, 6]);
+  assert.deepEqual(r.mbal, {"msj_build": 30000000, "msj_infaq": 2500000, "msj_bldin": 51000000, "msj_ops": 800000, "msj_honor": 1000000});
+  assert.deepEqual(r.tb, 0);
+});

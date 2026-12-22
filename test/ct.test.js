@@ -1,0 +1,94 @@
+'use strict';
+/* Uji Batch CT: rumah duka & P3MI */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { makeContext } = require('../server/reportvm');
+
+function ctx() {
+  const c = makeContext();
+  vm.runInContext(`DB = normalizeDB(buildDemoData()); ensureSysAccounts(DB); for (const k of ALL_COLLECTIONS) if (!['accounts', 'warehouses', 'customers', 'vendors'].includes(k)) DB[k] = [];
+    var cash = DB.accounts.find(a => a.type === 'bank').id;
+    var apply = ops => { for (const o of ops) { const L = DB[o.coll]; if (o.delete) { const j = L.findIndex(x => x.id === o.id); if (j >= 0) L.splice(j, 1); continue; } const i = L.findIndex(x => x.id === o.data.id); if (i >= 0) L[i] = o.data; else L.push(o.data); } _ledger = null; _stock = null; return ops; };
+    var tb = () => round2(sum(ledger(), r => num(r.dr) - num(r.cr)));
+    var bal = k => acctBalance(sysAcct(k).id);
+    var err = f => { try { f(); return ''; } catch (e) { return e.message; } };
+    apply(indAcctOps('duka')); apply(indAcctOps('p3mi')); DB.company.taxRate = 11; 0`, c);
+  return code => JSON.parse(JSON.stringify(vm.runInContext(code, c)) ?? 'null');
+}
+
+test('Rumah duka: paket + semayam + ambulans + tambahan, kavling sebagai persediaan & HPP, dana perawatan diakui bulanan, pemakaman; P3MI: tahapan, talangan, plafon & bebas biaya, keberangkatan menagih pemberi kerja, pembatalan', () => {
+  const run = ctx();
+  const r = run(`(() => { const C = DB.customers, V = DB.vendors; let n = 0; const al = () => { const k = {}; return t => (t + '-' + (k[t] = (k[t] || 0) + 1)) + '-' + (++n); };
+    const o = {};
+    const c1 = apply(funCaseOps({ date: '2026-10-02', customerId: C[0].id, deceased: 'Budi', pkg: 'standar', roomDays: 3, km: 40, extras: [{ desc: 'Peti jati', amount: 8000000 }, { desc: '', amount: 5 }] }, al()));
+    const inv1 = c1[0].data; o.case = { lines: inv1.lines.length, total: salesTotals(inv1).total, num: c1[1].data.number, svc: bal('fun_svc') };
+    o.e1 = err(() => funCaseOps({ date: '2026-10-02', customerId: C[0].id, deceased: 'X', pkg: 'emas' }, al()));
+    apply(funPlotDevOps({ date: '2026-09-01', vendorId: V[0].id, block: 'a', count: 3, amount: 10000000 }, al()));
+    o.plots = DB.funPlots.map(p => [p.number, p.cost]); o.stock = bal('fun_plot_stock');
+    o.e2 = err(() => funPlotDevOps({ date: '2026-09-01', vendorId: V[0].id, block: 'A', count: 2, amount: 1 }, al()));
+    const P = () => DB.funPlots.find(p => p.number === 'A-001');
+    apply(funPlotSellOps(P(), { date: '2026-10-10', customerId: C[1].id, price: 25000000, careYears: 2, carePerYear: 600000 }, al()));
+    o.sold = { stock: bal('fun_plot_stock'), cogs: bal('fun_plot_cogs'), plot: bal('fun_plot'), care: bal('fun_care'), inv: salesTotals(DB.invoices.find(i => i.funPlotId === P().id)).total };
+    o.e3 = err(() => funPlotSellOps(P(), { date: '2026-10-10', customerId: C[1].id, price: 1 }, al()));
+    o.e4 = err(() => funBurialOps(DB.funPlots.find(p => p.number === 'A-002'), { date: '2026-10-12', deceased: 'X' }));
+    apply(funBurialOps(P(), { date: '2026-10-12', deceased: 'Budi' })); o.e5 = err(() => funBurialOps(P(), { date: '2026-10-12', deceased: 'Y' }));
+    apply(funCareOps('2026-10', al())); apply(funCareOps('2026-11', al()));
+    o.care = { done: P().care.done, rec: P().care.recognized, bal: bal('fun_care'), rev: bal('fun_care_rev') };
+    o.e6 = err(() => funCareOps('2026-11', al()));
+    for (let m = 3; m <= 24; m++) { const mm = addMonths('2026-10-01', m - 1).slice(0, 7); if (mm > '2026-11') apply(funCareOps(mm, al())); }
+    o.careEnd = { done: P().care.done, rec: P().care.recognized, bal: bal('fun_care') };
+    o.e7 = err(() => funCareOps('2028-10', al()));
+    o.fs = funStats('2026-10');
+    /* P3MI */
+    DB.company.p3mi = { fee: 5000000, workerCap: 3000000 };
+    apply(pmiCandOps({ name: 'Siti', country: 'Taiwan', job: 'Perawat lansia', customerId: C[2].id }));
+    apply(pmiCandOps({ name: 'Ani', country: 'Hong Kong', job: 'PRT', customerId: C[2].id, zeroCost: true }));
+    apply(pmiCandOps({ name: 'Rudi', country: 'Korea', job: 'Manufaktur', customerId: C[3].id }));
+    const K = nm => DB.pmiCands.find(c => c.name === nm);
+    o.e8 = err(() => pmiStageOps(K('Siti'), 'medis'));
+    apply(pmiStageOps(K('Siti'), 'pelatihan'));
+    apply(pmiCostOps(K('Siti'), { date: '2026-11-01', kind: 'pelatihan', vendorId: V[0].id, amount: 4000000 }, al()));
+    apply(pmiCostOps(K('Siti'), { date: '2026-11-05', kind: 'medis', vendorId: V[1].id, amount: 1500000 }, al()));
+    o.adv1 = bal('pmi_adv');
+    o.e9 = err(() => pmiChargeOps(K('Siti'), { date: '2026-11-06', amount: 3500000, bank: cash }, al()));
+    apply(pmiChargeOps(K('Siti'), { date: '2026-11-06', amount: 2000000, bank: cash }, al()));
+    o.e10 = err(() => pmiChargeOps(K('Siti'), { date: '2026-11-06', amount: 1500000, bank: cash }, al()));
+    o.e11 = err(() => pmiChargeOps(K('Ani'), { date: '2026-11-06', amount: 100, bank: cash }, al()));
+    o.e12 = err(() => pmiDeployOps(K('Siti'), { date: '2026-12-01' }, al()));
+    apply(pmiStageOps(K('Siti'), 'medis')); apply(pmiStageOps(K('Siti'), 'visa'));
+    o.e13 = err(() => pmiStageOps(K('Siti'), 'berangkat'));
+    apply(pmiCostOps(K('Siti'), { date: '2026-11-20', kind: 'tiket', vendorId: V[0].id, amount: 3000000 }, al()));
+    const d = apply(pmiDeployOps(K('Siti'), { date: '2026-12-01', fee: '' }, al()));
+    o.dep = { lines: d[0].data.lines.map(l => [l.rate, l.incAcct === sysAcct('pmi_adv').id]), total: salesTotals(d[0].data).total, adv: bal('pmi_adv'), rev: bal('pmi_rev'), stage: K('Siti').stage };
+    o.e14 = err(() => pmiCostOps(K('Siti'), { date: '2026-12-02', kind: 'lain', vendorId: V[0].id, amount: 1 }, al()));
+    apply(pmiCostOps(K('Rudi'), { date: '2026-11-10', kind: 'pelatihan', vendorId: V[0].id, amount: 2500000 }, al()));
+    apply(pmiChargeOps(K('Rudi'), { date: '2026-11-11', amount: 1000000, bank: cash }, al()));
+    o.e15 = err(() => pmiCancelOps(K('Rudi'), { date: '2026-12-03', reason: '', bank: cash }, al()));
+    const cash0 = acctBalance(cash);
+    apply(pmiCancelOps(K('Rudi'), { date: '2026-12-03', reason: 'Gagal medis', bank: cash }, al()));
+    o.cancel = { loss: bal('pmi_loss'), adv: bal('pmi_adv'), cashOut: round2(cash0 - acctBalance(cash)), stage: K('Rudi').stage, wo: K('Rudi').writeOff, ref: K('Rudi').refunded };
+    apply(pmiCancelOps(K('Ani'), { date: '2026-12-03', reason: 'Mundur' }, al()));
+    o.ani = { stage: K('Ani').stage, j: DB.journals.filter(j => j.pmiCandId === K('Ani').id).length };
+    o.ps = pmiStats('2026-12');
+    o.tb = tb(); return o; })()`);
+  assert.deepEqual(r.case, { lines: 4, total: 46100000, num: 'DK-0001', svc: 46100000 });
+  assert.equal(r.e1, 'Pilih paket layanan');
+  assert.deepEqual(r.plots, [['A-001', 3333333], ['A-002', 3333333], ['A-003', 3333334]]); assert.equal(r.stock, 10000000);
+  assert.equal(r.e2, 'Blok A sudah ada');
+  assert.deepEqual(r.sold, { stock: 6666667, cogs: 3333333, plot: 25000000, care: 1200000, inv: 26200000 });
+  assert.equal(r.e3, 'Kavling A-001 tidak tersedia'); assert.equal(r.e4, 'Kavling A-002 belum terjual'); assert.equal(r.e5, 'Kavling A-001 sudah terpakai');
+  assert.deepEqual(r.care, { done: 2, rec: 100000, bal: 1100000, rev: 100000 });
+  assert.match(r.e6, /sudah dicatat/);
+  assert.deepEqual(r.careEnd, { done: 24, rec: 1200000, bal: 0 }); assert.equal(r.e7, 'Tidak ada dana perawatan untuk diakui');
+  assert.deepEqual(r.fs, { plots: 3, avail: 2, sold: 0, used: 1, stock: 6666667, care: 0, cases: 1, svc: 46100000 });
+  assert.equal(r.e8, 'Tahap berikutnya adalah Pelatihan'); assert.equal(r.adv1, 5500000);
+  assert.match(r.e9, /plafon .*Rp.3\.000\.000 \(sudah Rp.0\)/); assert.match(r.e10, /sudah Rp.2\.000\.000/);
+  assert.match(r.e11, /bebas biaya/); assert.match(r.e12, /setelah tahap visa/); assert.match(r.e13, /tombol Berangkat/);
+  assert.deepEqual(r.dep, { lines: [[6500000, true], [5000000, false]], total: 11500000, adv: 0, rev: 5000000, stage: 'berangkat' });
+  assert.equal(r.e14, 'Proses sudah selesai'); assert.equal(r.e15, 'Isi alasan pembatalan');
+  assert.deepEqual(r.cancel, { loss: 2500000, adv: 0, cashOut: 1000000, stage: 'batal', wo: 1500000, ref: 1000000 });
+  assert.deepEqual(r.ani, { stage: 'batal', j: 0 });
+  assert.deepEqual(r.ps, { total: 3, by: { daftar: 0, pelatihan: 0, medis: 0, visa: 0, berangkat: 1, batal: 2 }, adv: 0, deployed: 1, fees: 5000000, countries: [['Taiwan', 1]] });
+  assert.equal(r.tb, 0);
+});

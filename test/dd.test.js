@@ -1,0 +1,90 @@
+'use strict';
+/* Uji Batch DD: kebun karet & pembibitan */
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const { makeContext } = require('../server/reportvm');
+
+function ctx() {
+  const c = makeContext();
+  vm.runInContext(`DB = normalizeDB(buildDemoData()); ensureSysAccounts(DB); for (const k of ALL_COLLECTIONS) if (!['accounts', 'warehouses', 'customers', 'vendors'].includes(k)) DB[k] = [];
+    var cash = DB.accounts.find(a => a.type === 'bank').id;
+    var apply = ops => { for (const o of ops) { const L = DB[o.coll]; if (o.delete) { const j = L.findIndex(x => x.id === o.id); if (j >= 0) L.splice(j, 1); continue; } const i = L.findIndex(x => x.id === o.data.id); if (i >= 0) L[i] = o.data; else L.push(o.data); } _ledger = null; _stock = null; return ops; };
+    var tb = () => round2(sum(ledger(), r => num(r.dr) - num(r.cr)));
+    var bal = k => acctBalance(sysAcct(k).id);
+    var err = f => { try { f(); return ''; } catch (e) { return e.message; } };
+    apply(indAcctOps('krt')); apply(indAcctOps('bbt')); DB.company.taxRate = 11; 0`, c);
+  return code => JSON.parse(JSON.stringify(vm.runInContext(code, c)) ?? 'null');
+}
+
+
+test('Karet: sadap & KKK, upah bagi hasil, kasbon dipotong, biaya kebun, jual berat kering pabrik, produktivitas; Bibit: batch, perawatan, kematian menaikkan biaya per bibit, mati seluruhnya dihapus, jual eceran/proyek, kartu umur', () => {
+  const run = ctx();
+  const r = run(`(() => { const C = DB.customers; let n = 0; const al = () => { const k = {}; return t => (t + '-' + (k[t] = (k[t] || 0) + 1)) + '-' + (++n); };
+    const o = {};
+    apply(krtBlockOps({ name: 'Blok A', ha: 10, trees: 4000, year: '2012' })); apply(krtBlockOps({ name: 'Blok B', ha: 5 }));
+    apply(krtTapperOps({ name: 'Udin' })); apply(krtTapperOps({ name: 'Asep', share: 45 }));
+    o.e1 = err(() => krtTapperOps({ name: 'udin' }));
+    const B = nm => DB.krtBlocks.find(b => b.name === nm), T = nm => DB.krtTappers.find(t => t.name === nm);
+    apply(krtAdvOps({ date: '2026-11-01', tapperId: T('Udin').id, amount: 500000, bank: cash }, al()));
+    apply(krtTapOps({ date: '2026-11-02', blockId: B('Blok A').id, tapperId: T('Udin').id, wetKg: 100, drc: 55 }, al()));
+    apply(krtTapOps({ date: '2026-11-02', blockId: B('Blok B').id, tapperId: T('Asep').id, wetKg: 80, drc: 60 }, al()));
+    apply(krtTapOps({ date: '2026-11-03', blockId: B('Blok A').id, tapperId: T('Udin').id, wetKg: 90, drc: 50 }, al()));
+    o.e2 = err(() => krtTapOps({ date: '2026-11-03', blockId: B('Blok A').id, tapperId: T('Udin').id, wetKg: 1, drc: 50 }, al()));
+    o.e3 = err(() => krtTapOps({ date: '2026-11-04', blockId: B('Blok A').id, tapperId: T('Udin').id, wetKg: 1, drc: 0 }, al()));
+    o.taps = DB.krtTaps.map(x => [x.dryKg, x.wage]);
+    apply(krtCostOps({ date: '2026-11-04', blockId: B('Blok A').id, kind: 'pupuk', amount: 200000, bank: cash }, al()));
+    o.stock1 = krtStock();
+    apply(krtPayOps({ date: '2026-11-05', tapperId: T('Udin').id, bank: cash }, al()));
+    o.pay = (p => [p.owed, p.advCut, p.net, p.dryKg])(DB.krtPays[0]);
+    o.e4 = err(() => krtPayOps({ date: '2026-11-05', tapperId: T('Udin').id, bank: cash }, al()));
+    apply(krtSellOps({ date: '2026-11-06', customerId: C[0].id, wetKg: 260, drc: 55, price: 21000, bookKg: 140 }, al()));
+    o.sale = (s => [s.dryKg, s.amount, s.cogs, s.diff])(DB.krtSales[0]);
+    o.e5 = err(() => krtSellOps({ date: '2026-11-07', customerId: C[0].id, wetKg: 10, drc: 50, price: 1, bookKg: 10 }, al()));
+    o.prod = (P => ({ blocks: P.blocks.map(({ id, ...x }) => x), tappers: P.tappers.map(({ id, ...x }) => x) }))(krtProd('2026-11-01', '2026-11-30'));
+    o.kbal = { stock: bal('krt_stock'), adv: bal('krt_adv'), wage: bal('krt_wage'), sale: bal('krt_sale'), cogs: bal('krt_cogs') };
+
+    apply(bbtBatchOps({ date: '2026-03-10', species: 'Durian Musang King', qty: 1000, cost: 5000000, bank: cash }, al()));
+    const b1 = () => DB.bbtBatches[0];
+    apply(bbtCareOps({ date: '2026-05-01', batchId: b1().id, desc: 'pupuk daun', amount: 1000000, bank: cash }, al()));
+    apply(bbtDeathOps({ date: '2026-06-01', batchId: b1().id, qty: 200, cause: 'busuk akar' }, al()));
+    o.b1 = [b1().alive, b1().cost, round2(b1().cost / b1().alive)];
+    o.e6 = err(() => bbtDeathOps({ date: '2026-06-02', batchId: b1().id, qty: 801 }, al()));
+    apply(bbtSellOps({ date: '2026-11-20', customerId: C[0].id, channel: 'retail', items: [{ batchId: b1().id, qty: 100, price: 15000 }] }, al()));
+    apply(bbtBatchOps({ date: '2026-10-01', species: 'Alpukat Miki', qty: 500, cost: 1000000, bank: cash }, al()));
+    const b2 = () => DB.bbtBatches[1];
+    o.e7 = err(() => bbtSellOps({ date: '2026-11-25', customerId: C[1].id, channel: 'project', items: [{ batchId: b2().id, qty: 501, price: 1 }] }, al()));
+    apply(bbtSellOps({ date: '2026-11-25', customerId: C[1].id, channel: 'project', items: [{ batchId: b1().id, qty: 300, price: 13000 }, { batchId: b2().id, qty: 100, price: 5000 }] }, al()));
+    o.proj = (s => [s.amount, s.cogs, s.items.map(i => i.cogs)])(DB.bbtSales[1]);
+    apply(bbtBatchOps({ date: '2026-11-01', species: 'Kelengkeng', qty: 100, cost: 300000, bank: cash }, al()));
+    const b3 = () => DB.bbtBatches[2];
+    apply(bbtDeathOps({ date: '2026-11-30', batchId: b3().id, qty: 100, cause: 'banjir' }, al()));
+    o.b3 = [b3().alive, b3().cost, b3().written];
+    o.e8 = err(() => bbtCareOps({ date: '2026-12-01', batchId: b3().id, amount: 1, bank: cash }, al()));
+    o.ages = bbtAgeCard('2026-12-15');
+    o.bs = bbtStats();
+    o.bbal = { stock: bal('bbt_stock'), sale: bal('bbt_sale'), cogs: bal('bbt_cogs'), loss: bal('bbt_loss') };
+    o.tb = tb();
+    return o; })()`);
+  assert.equal(r.e1, "Penyadap udin sudah terdaftar");
+  assert.equal(r.e2, "Hasil sadap Udin di Blok A 03/11/2026 sudah dicatat");
+  assert.equal(r.e3, "KKK 1–100%");
+  assert.deepEqual(r.taps, [[55, 440000], [48, 432000], [45, 360000]]);
+  assert.deepEqual(r.stock1, {"qty": 148, "value": 1432000, "avg": 9675.68});
+  assert.deepEqual(r.pay, [800000, 500000, 300000, 100]);
+  assert.equal(r.e4, "Tidak ada upah terutang untuk Udin");
+  assert.deepEqual(r.sale, [143, 3003000, 1354595.2, 3]);
+  assert.equal(r.e5, "Stok karet hanya 8 kg kering");
+  assert.deepEqual(r.prod, {"blocks": [{"name": "Blok A", "dry": 100, "perHa": 10, "drc": 52.63}, {"name": "Blok B", "dry": 48, "perHa": 9.6, "drc": 60}], "tappers": [{"name": "Udin", "days": 2, "dry": 100, "perDay": 50, "wage": 800000, "owed": 0, "adv": 0}, {"name": "Asep", "days": 1, "dry": 48, "perDay": 48, "wage": 432000, "owed": 432000, "adv": 0}]});
+  assert.deepEqual(r.kbal, {"stock": 77404.8, "adv": 0, "wage": 432000, "sale": 3003000, "cogs": 1354595.2});
+  assert.deepEqual(r.b1, [800, 6000000, 7500]);
+  assert.equal(r.e6, "Jumlah mati 1–800");
+  assert.equal(r.e7, "Bibit BBT-002 hanya 500");
+  assert.deepEqual(r.proj, [4400000, 2450000, [2250000, 200000]]);
+  assert.deepEqual(r.b3, [0, 0, 300000]);
+  assert.equal(r.e8, "Batch BBT-003 tidak memiliki bibit hidup");
+  assert.deepEqual(r.ages, [{"label": "0–3 bulan", "batches": 1, "qty": 400, "value": 800000}, {"label": "3–6 bulan", "batches": 0, "qty": 0, "value": 0}, {"label": "6–12 bulan", "batches": 1, "qty": 400, "value": 3000000}, {"label": "> 12 bulan", "batches": 0, "qty": 0, "value": 0}]);
+  assert.deepEqual(r.bs, {"alive": 800, "mort": 18.75, "value": 3800000, "retail": 1500000, "project": 4400000, "margin": 2700000});
+  assert.deepEqual(r.bbal, {"stock": 3800000, "sale": 5900000, "cogs": 3200000, "loss": 300000});
+  assert.deepEqual(r.tb, 0);
+});
