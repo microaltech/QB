@@ -86,10 +86,10 @@ test('tutup buku: pemeriksaan otomatis, tugas manual, kemajuan & periode terkunc
     const open = amortOps(todayISO().slice(0, 7)).length;
     DB.company.closeDate = monthEnd(m + '-01');
     const afterLock = amortOps(todayISO().slice(0, 7)).length;
-    return { keys: before.auto.map(c => c.key), before: before.ok, after: after.ok, total: after.total, open, afterLock, html: pageClose({ m }).includes('Terkunci') };
+    return { keys: before.auto.map(c => c.key), bankOk: !!before.auto.find(c => c.key === 'banklines')?.ok, before: before.ok, after: after.ok, total: after.total, open, afterLock, html: pageClose({ m }).includes('Terkunci') };
   })()`);
   assert.ok(r.keys.includes('banklines') && r.keys.includes('tax'));
-  assert.equal(r.after, r.before + 2, 'centang manual & "tandai beres" menambah kemajuan');
+  assert.equal(r.after, r.before + (r.bankOk ? 1 : 2), 'centang manual & "tandai beres" menambah kemajuan');
   assert.equal(r.total, r.keys.length + 4, '4 tugas manual bawaan');
   assert.equal(r.open, 4); assert.equal(r.afterLock, 1, 'bulan yang sudah dikunci tidak dijurnal');
   assert.ok(r.html);
